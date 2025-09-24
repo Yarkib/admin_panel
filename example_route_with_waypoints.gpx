@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Route Admin Panel Example" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>Example Route with Major Waypoints</name>
+    <desc>A sample route from Kansas City to Lawrence with gas stations, restaurants, coffee shops, rest areas, and scenic points</desc>
+    <time>2024-01-15T10:00:00Z</time>
+  </metadata>
+  
+  <!-- Track points defining the route path -->
+  <trk>
+    <name>Kansas City to Lawrence Route</name>
+    <desc>Main driving route with elevation data</desc>
+    <trkseg>
+      <!-- Starting point - Kansas City -->
+      <trkpt lat="39.1020" lon="-94.5623">
+        <ele>276</ele>
+        <time>2024-01-15T10:00:00Z</time>
+      </trkpt>
+      <trkpt lat="39.1025" lon="-94.5618">
+        <ele>278</ele>
+        <time>2024-01-15T10:02:00Z</time>
+      </trkpt>
+      <trkpt lat="39.1030" lon="-94.5610">
+        <ele>280</ele>
+        <time>2024-01-15T10:04:00Z</time>
+      </trkpt>
+      <trkpt lat="39.1035" lon="-94.5600">
+        <ele>282</ele>
+        <time>2024-01-15T10:06:00Z</time>
+      </trkpt>
+      
+      <!-- Route continues through various points -->
+      <trkpt lat="39.1045" lon="-94.5580">
+        <ele>285</ele>
+        <time>2024-01-15T10:10:00Z</time>
+      </trkpt>
+      <trkpt lat="39.1055" lon="-94.5560">
+        <ele>287</ele>
+        <time>2024-01-15T10:15:00Z</time>
+      </trkpt>
+      <trkpt lat="39.1070" lon="-94.5530">
+        <ele>290</ele>
+        <time>2024-01-15T10:20:00Z</time>
+      </trkpt>
+      <trkpt lat="39.1080" lon="-94.5500">
+        <ele>295</ele>
+        <time>2024-01-15T10:25:00Z</time>
+      </trkpt>
+      
+      <!-- Mid-route points -->
+      <trkpt lat="39.1090" lon="-94.5470">
+        <ele>298</ele>
+        <time>2024-01-15T10:30:00Z</time>
+      </trkpt>
+      <trkpt lat="39.1100" lon="-94.5440">
+        <ele>300</ele>
+        <time>2024-01-15T10:35:00Z</time>
+      </trkpt>
+      <trkpt lat="39.1110" lon="-94.5410">
+        <ele>305</ele>
+        <time>2024-01-15T10:40:00Z</time>
+      </trkpt>
+      <trkpt lat="39.1120" lon="-94.5380">
+        <ele>310</ele>
+        <time>2024-01-15T10:45:00Z</time>
+      </trkpt>
+      
+      <!-- Near Lawrence points -->
+      <trkpt lat="39.1130" lon="-94.5350">
+        <ele>315</ele>
+        <time>2024-01-15T10:50:00Z</time>
+      </trkpt>
+      <trkpt lat="39.1140" lon="-94.5320">
+        <ele>318</ele>
+        <time>2024-01-15T10:55:00Z</time>
+      </trkpt>
+      
+      <!-- Final approach to Lawrence -->
+      <trkpt lat="39.1150" lon="-94.5290">
+        <ele>320</ele>
+        <time>2024-01-15T11:00:00Z</time>
+      </trkpt>
+      <trkpt lat="39.1160" lon="-94.5260">
+        <ele>322</ele>
+        <time>2024-01-15T11:05:00Z</time>
+      </trkpt>
+      
+      <!-- Ending point - Lawrence -->
+      <trkpt lat="39.1170" lon="-94.5230">
+        <ele>325</ele>
+        <time>2024-01-15T11:10:00Z</time>
+      </trkpt>
+    </trkseg>
+  </trk>
+  
+  <!-- Waypoints - Major Points of Interest -->
+  
+  <!-- Gas Station -->
+  <wpt lat="39.1040" lon="-94.5585">
+    <ele>284</ele>
+    <time>2024-01-15T10:08:00Z</time>
+    <name>QuikTrip Gas Station</name>
+    <desc>24-hour gas station with convenience store and restrooms</desc>
+    <type>gas_station</type>
+    <sym>Gas Station</sym>
+  </wpt>
+  
+  <!-- Restaurant -->
+  <wpt lat="39.1075" lon="-94.5520">
+    <ele>292</ele>
+    <time>2024-01-15T10:22:00Z</time>
+    <name>McDonald's Restaurant</name>
+    <desc>Fast food restaurant with drive-thru service</desc>
+    <type>restaurant</type>
+    <sym>Restaurant</sym>
+  </wpt>
+  
+  <!-- Coffee Shop -->
+  <wpt lat="39.1095" lon="-94.5460">
+    <ele>299</ele>
+    <time>2024-01-15T10:32:00Z</time>
+    <name>Starbucks Coffee</name>
+    <desc>Coffee shop with WiFi and seating area</desc>
+    <type>coffee_shop</type>
+    <sym>Drinking Water</sym>
+  </wpt>
+  
+  <!-- Rest Area -->
+  <wpt lat="39.1125" lon="-94.5370">
+    <ele>312</ele>
+    <time>2024-01-15T10:47:00Z</time>
+    <name>Highway Rest Area</name>
+    <desc>Rest area with picnic tables, restrooms, and parking</desc>
+    <type>rest_area</type>
+    <sym>Parking Area</sym>
+  </wpt>
+  
+  <!-- Scenic Point -->
+  <wpt lat="39.1155" lon="-94.5280">
+    <ele>321</ele>
+    <time>2024-01-15T11:02:00Z</time>
+    <name>Kansas River Overlook</name>
+    <desc>Scenic viewpoint overlooking the Kansas River valley</desc>
+    <type>scenic_point</type>
+    <sym>Scenic Area</sym>
+  </wpt>
+  
+  <!-- Additional waypoints for testing -->
+  
+  <!-- Another Gas Station -->
+  <wpt lat="39.1165" lon="-94.5240">
+    <ele>323</ele>
+    <time>2024-01-15T11:07:00Z</time>
+    <name>Shell Gas Station</name>
+    <desc>Full service gas station with car wash</desc>
+    <type>gas_station</type>
+    <sym>Gas Station</sym>
+  </wpt>
+  
+  <!-- Hotel/Lodging (Rest Area category) -->
+  <wpt lat="39.1050" lon="-94.5570">
+    <ele>286</ele>
+    <time>2024-01-15T10:12:00Z</time>
+    <name>Holiday Inn Express</name>
+    <desc>Hotel with complimentary breakfast and fitness center</desc>
+    <type>rest_area</type>
+    <sym>Lodging</sym>
+  </wpt>
+  
+  <!-- Route start and end markers -->
+  <wpt lat="39.1020" lon="-94.5623">
+    <ele>276</ele>
+    <time>2024-01-15T10:00:00Z</time>
+    <name>Route Start - Kansas City</name>
+    <desc>Starting point of the route in Kansas City</desc>
+    <type>waypoint</type>
+    <sym>Flag, Green</sym>
+  </wpt>
+  
+  <wpt lat="39.1170" lon="-94.5230">
+    <ele>325</ele>
+    <time>2024-01-15T11:10:00Z</time>
+    <name>Route End - Lawrence</name>
+    <desc>Ending point of the route in Lawrence</desc>
+    <type>waypoint</type>
+    <sym>Flag, Red</sym>
+  </wpt>
+</gpx>

@@ -1,0 +1,380 @@
+# Yarkib Admin Panel - Complete Project Context
+
+## Project Overview
+This is a React-based admin panel for managing hiking routes and categories for the Yarkib platform. The application allows administrators to create, edit, and manage hiking routes with GPX file support, elevation profiles, and route categorization.
+
+## Technology Stack
+- **Frontend**: React 18 with TypeScript
+- **Styling**: Tailwind CSS
+- **Build Tool**: Vite
+- **Database**: Supabase (PostgreSQL)
+- **Authentication**: Supabase Auth
+- **File Storage**: Supabase Storage
+- **Charts**: Chart.js with react-chartjs-2
+- **Icons**: Lucide React
+- **Routing**: React Router DOM v7
+- **Forms**: React Hook Form with Zod validation
+
+## Project Structure
+```
+src/
+├── components/
+│   ├── Layout/
+│   │   ├── Layout.tsx          # Main layout wrapper
+│   │   ├── Sidebar.tsx         # Navigation sidebar
+│   │   └── Header.tsx          # Page headers
+│   ├── Dashboard/
+│   │   └── Dashboard.tsx       # Main dashboard with stats
+│   ├── Routes/
+│   │   ├── RoutesList.tsx      # Routes listing page
+│   │   └── RouteModal.tsx      # Route create/edit modal
+│   ├── Categories/
+│   │   ├── CategoriesList.tsx  # Categories listing page
+│   │   └── CategoryModal.tsx   # Category create/edit modal
+│   ├── AuthGuard.tsx           # Authentication wrapper
+│   ├── Login.tsx               # Login page
+│   ├── AdminSignup.tsx         # Admin registration page
+│   ├── Router.tsx              # Application routing
+│   ├── LoadingSpinner.tsx      # Loading component
+│   └── ElevationChart.tsx      # GPX elevation profile chart
+├── hooks/
+│   ├── useAuth.ts              # Authentication hook
+│   ├── useRoutes.ts            # Routes CRUD operations
+│   └── useCategories.ts        # Categories CRUD operations
+├── lib/
+│   └── supabase.ts             # Supabase client and types
+├── utils/
+│   └── gpxParser.ts            # GPX file parsing utilities
+└── main.tsx                    # Application entry point
+```
+
+## Database Schema
+
+### Tables
+1. **admins**
+   - `id` (uuid, primary key)
+   - `user_id` (uuid, references auth.users)
+   - `name` (varchar)
+   - `email` (varchar, unique)
+   - `created_at` (timestamp)
+
+2. **categories**
+   - `id` (uuid, primary key)
+   - `name` (varchar, unique)
+   - `description` (text, nullable)
+   - `icon` (varchar, nullable)
+   - `created_at`, `updated_at` (timestamps)
+
+3. **routes**
+   - `id` (uuid, primary key)
+   - `name` (varchar)
+   - `description` (text, nullable)
+   - `distance` (decimal, in km)
+   - `duration` (integer, in minutes)
+   - `difficulty` (varchar: 'easy'|'intermediate'|'hard')
+   - `elevation_gain` (integer, in meters, nullable)
+   - `max_elevation` (integer, in meters, nullable)
+   - `start_location`, `end_location` (jsonb, coordinates)
+   - `route_points` (jsonb, route path)
+   - `start_point_name`, `end_point_name` (text, nullable)
+   - `elevation_profile` (jsonb, elevation data array)
+   - `category_id` (uuid, foreign key, nullable)
+   - `images` (text array, image URLs)
+   - `rating` (decimal, default 0)
+   - `review_count` (integer, default 0)
+   - `tags` (text array, nullable)
+   - `gpx_file_url` (text, nullable)
+   - `google_maps_url` (text, nullable)
+   - `state` (text, nullable)
+   - `created_at`, `updated_at` (timestamps)
+
+### Storage Buckets
+- `route-images`: Public bucket for route photos
+- `gpx-files`: Public bucket for GPX files
+
+### Row Level Security (RLS)
+All tables have RLS enabled with admin-only policies that check against the `admins` table.
+
+## Authentication System
+- Uses Supabase Auth with email/password
+- Admin users must exist in both `auth.users` and `admins` tables
+- AuthGuard component protects all routes
+- useAuth hook manages authentication state
+
+## Key Features
+
+### Route Management
+- Create/edit/delete routes
+- Upload multiple route images
+- GPX file upload and parsing
+- Automatic elevation profile generation
+- Google Maps integration
+- Route categorization and tagging
+- Difficulty levels (easy/intermediate/hard)
+- State/region classification
+
+### GPX Processing
+- Parses GPX files to extract:
+  - Route coordinates and elevation data
+  - Distance calculation using Haversine formula
+  - Duration estimation
+  - Elevation gain and maximum elevation
+  - Start/end point names
+  - Google Maps URL generation
+- Stores elevation profile as JSONB array
+- Generates interactive elevation charts
+
+### Category Management
+- Create/edit/delete route categories
+- Optional descriptions and icons
+- Used for route organization
+
+### Dashboard
+- Statistics overview (total routes, categories, ratings)
+- Recent routes table
+- Admin user information
+
+## Environment Variables
+```
+VITE_SUPABASE_URL=https://sexjxdludmuqlzdjlmlf.supabase.co
+VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+SUPABASE_SERVICE_ROLE_KEY=<service-role-key> # For admin setup script
+```
+
+## Known Issues and Debugging
+
+### Elevation Chart Issues
+- **Problem**: Chart showing straight horizontal line
+- **Cause**: GPX elevation data not being parsed correctly or all elevation values are 0
+- **Debug Steps**:
+  1. Check browser console for GPX parsing logs
+  2. Verify GPX file contains `<ele>` elements with valid elevation data
+  3. Check if elevation values are all 0 or undefined
+  4. Ensure track points (`<trkpt>`) exist in GPX
+  5. Look at debug panel in chart component for data statistics
+- **Files to check**: `src/components/ElevationChart.tsx`, `src/utils/gpxParser.ts`
+
+### Route Data Saving Issues
+- **Problem**: Start/end points and elevation data not saving
+- **Cause**: Missing fields in routeData object in RouteModal
+- **Solution**: Ensure all form fields are included in the data object sent to database
+- **File**: `src/components/Routes/RouteModal.tsx`
+
+### Admin Access Issues
+- **Problem**: Users can't access admin panel
+- **Cause**: User exists in auth.users but not in admins table
+- **Solution**: Run admin setup script or use admin signup portal
+- **Files**: `scripts/setup-admin.js`, `src/components/AdminSignup.tsx`
+
+## Development Commands
+```bash
+# Install dependencies
+npm install
+
+# Start development server
+npm run dev
+
+# Build for production
+npm run build
+
+# Create admin user
+npm run setup-admin
+
+# Lint code
+npm run lint
+```
+
+## Admin Setup
+Default admin credentials:
+- Email: szaid@gmail.com
+- Password: admin1256
+
+Create additional admins via:
+1. Admin signup portal at `/admin-signup`
+2. Running setup script with custom credentials
+
+## File Upload Configuration
+- Route images: Uploaded to `route-images` bucket
+- GPX files: Uploaded to `gpx-files` bucket
+- Both buckets are public for easy access
+- File URLs are stored in database, not file contents
+
+## GPX File Processing Flow
+1. User uploads GPX file via RouteModal
+2. File uploaded to Supabase storage
+3. GPXParser.parseGPXFromUrl() processes the file
+4. Extracts route data (distance, duration, elevation)
+5. Generates elevation profile array
+6. Creates Google Maps URL with waypoints
+7. Auto-populates form fields
+8. Data saved to routes table
+
+## Common Debugging Scenarios
+
+### User Can't Login
+1. Check if user exists in auth.users
+2. Verify user exists in admins table
+3. Check RLS policies are working
+4. Verify environment variables
+
+### Routes Not Displaying
+1. Check RLS policies on routes table
+2. Verify admin user has proper permissions
+3. Check useRoutes hook for errors
+4. Verify Supabase connection
+
+### GPX Upload Not Working
+1. Check storage bucket permissions
+2. Verify file is valid GPX format
+3. Check GPXParser error logs
+4. Ensure storage policies allow admin access
+
+### Images Not Loading
+1. Check if images uploaded to correct bucket
+2. Verify bucket is public
+3. Check image URLs in database
+4. Verify storage policies
+
+### Elevation Chart Showing Horizontal Line
+1. Check GPX file has elevation data (`<ele>` tags)
+2. Verify elevation values are not all 0
+3. Check console logs for parsing errors
+4. Look at debug panel in chart for data statistics
+5. Test with different GPX files
+
+## Migration Files (DO NOT MODIFY)
+- `20250824133453_teal_castle.sql` - Initial schema
+- `20250824233326_dusty_snowflake.sql` - GPX support
+- `20250825000008_bold_feather.sql` - GPX and Maps URLs
+- `20250827125641_restless_queen.sql` - Max elevation
+- `20250827132910_rapid_torch.sql` - Enhanced GPX data
+- `20250918132446_floating_cell.sql` - State support
+
+## Code Patterns
+
+### Hook Usage
+```typescript
+// Authentication
+const { user, admin, isAdmin, signIn, signOut } = useAuth();
+
+// Routes CRUD
+const { routes, loading, createRoute, updateRoute, deleteRoute } = useRoutes();
+
+// Categories CRUD
+const { categories, loading, createCategory, updateCategory, deleteCategory } = useCategories();
+```
+
+### Modal Pattern
+All create/edit operations use modal components with:
+- Form state management
+- Loading states
+- Error handling
+- Validation
+
+### File Upload Pattern
+```typescript
+const handleFileUpload = async (file: File) => {
+  setUploading(true);
+  const { url, error } = await uploadFunction(file);
+  if (error) setError(error);
+  else setFileUrl(url);
+  setUploading(false);
+};
+```
+
+### Database Operations Pattern
+```typescript
+const createItem = async (data: ItemInsert) => {
+  try {
+    const { data: result, error } = await supabase
+      .from('table_name')
+      .insert([{ ...data, updated_at: new Date().toISOString() }])
+      .select()
+      .single();
+
+    if (error) throw error;
+    setItems(prev => [result, ...prev]);
+    return { data: result, error: null };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : 'An error occurred';
+    return { data: null, error };
+  }
+};
+```
+
+## Security Considerations
+- All database operations require admin authentication
+- RLS policies prevent unauthorized access
+- File uploads restricted to admin users
+- No sensitive data exposed in client code
+- Service role key only used in server-side scripts
+
+## Performance Notes
+- Elevation charts sample data to max 100 points for performance
+- Images lazy loaded in route cards
+- Database queries optimized with proper indexes
+- File uploads show progress indicators
+- Large GPX files are processed efficiently
+
+## Adding New Features
+
+### Adding New Database Columns
+1. Create new migration file in `supabase/migrations/`
+2. Use proper naming: `YYYYMMDDHHMMSS_descriptive_name.sql`
+3. Include proper error handling with `DO $$ BEGIN ... END $$`
+4. Update TypeScript types in `src/lib/supabase.ts`
+5. Update relevant components and hooks
+
+### Adding New Components
+1. Follow existing component structure
+2. Use TypeScript interfaces for props
+3. Include proper error handling and loading states
+4. Follow Tailwind CSS patterns for styling
+5. Add to appropriate directory (Layout, Routes, Categories, etc.)
+
+### Adding New Routes
+1. Add route to `src/components/Router.tsx`
+2. Create component in appropriate directory
+3. Add navigation link to `src/components/Layout/Sidebar.tsx`
+4. Ensure proper authentication guards
+
+### Modifying GPX Processing
+1. Update `src/utils/gpxParser.ts` for parsing logic
+2. Update `src/components/ElevationChart.tsx` for display
+3. Test with various GPX file formats
+4. Add proper error handling and logging
+
+## Testing Scenarios
+1. **Route Creation**: Test with and without GPX files
+2. **Image Upload**: Test multiple image uploads
+3. **GPX Processing**: Test with various GPX file formats
+4. **Elevation Charts**: Verify charts display correctly
+5. **Authentication**: Test admin access and restrictions
+6. **Category Management**: Test CRUD operations
+7. **State Filtering**: Test route organization by state
+
+## Common File Locations
+- **Database Types**: `src/lib/supabase.ts`
+- **Authentication Logic**: `src/hooks/useAuth.ts`
+- **Route Management**: `src/hooks/useRoutes.ts`
+- **GPX Processing**: `src/utils/gpxParser.ts`
+- **Main Layout**: `src/components/Layout/Layout.tsx`
+- **Route Forms**: `src/components/Routes/RouteModal.tsx`
+- **Elevation Display**: `src/components/ElevationChart.tsx`
+
+## Environment Setup
+1. Clone repository
+2. Install dependencies: `npm install`
+3. Set up environment variables in `.env`
+4. Run database migrations (handled by Supabase)
+5. Create admin user: `npm run setup-admin`
+6. Start development server: `npm run dev`
+
+## Deployment Notes
+- Built with Vite for optimal performance
+- Static assets served from Supabase Storage
+- Database hosted on Supabase
+- Environment variables required for production
+- Admin users must be created before deployment
+
+This context provides everything needed to understand, debug, modify, and extend the Yarkib Admin Panel project.

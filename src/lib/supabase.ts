@@ -47,12 +47,12 @@ export type Database = {
           difficulty: 'easy' | 'intermediate' | 'hard';
           elevation_gain: number | null;
           max_elevation: number | null;
-          start_location: any;
-          end_location: any;
-          route_points: any;
+          start_location: Record<string, unknown> | null;
+          end_location: Record<string, unknown> | null;
+          route_points: Record<string, unknown> | null;
           start_point_name: string | null;
           end_point_name: string | null;
-          elevation_profile: any;
+          elevation_profile: Record<string, unknown> | null;
           category_id: string | null;
           images: string[] | null;
           rating: number;
@@ -62,6 +62,7 @@ export type Database = {
           updated_at: string;
           gpx_file_url: string | null;
           google_maps_url: string | null;
+          base_driving_duration: number | null;
         };
         Insert: {
           id?: string;
@@ -72,12 +73,12 @@ export type Database = {
           difficulty: 'easy' | 'intermediate' | 'hard';
           elevation_gain?: number | null;
           max_elevation?: number | null;
-          start_location?: any;
-          end_location?: any;
-          route_points?: any;
+          start_location?: Record<string, unknown> | null;
+          end_location?: Record<string, unknown> | null;
+          route_points?: Record<string, unknown> | null;
           start_point_name?: string | null;
           end_point_name?: string | null;
-          elevation_profile?: any;
+          elevation_profile?: Record<string, unknown> | null;
           category_id?: string | null;
           images?: string[] | null;
           rating?: number;
@@ -87,6 +88,7 @@ export type Database = {
           updated_at?: string;
           gpx_file_url?: string | null;
           google_maps_url?: string | null;
+          base_driving_duration?: number | null;
         };
         Update: {
           id?: string;
@@ -97,12 +99,12 @@ export type Database = {
           difficulty?: 'easy' | 'intermediate' | 'hard';
           elevation_gain?: number | null;
           max_elevation?: number | null;
-          start_location?: any;
-          end_location?: any;
-          route_points?: any;
+          start_location?: Record<string, unknown> | null;
+          end_location?: Record<string, unknown> | null;
+          route_points?: Record<string, unknown> | null;
           start_point_name?: string | null;
           end_point_name?: string | null;
-          elevation_profile?: any;
+          elevation_profile?: Record<string, unknown> | null;
           category_id?: string | null;
           images?: string[] | null;
           rating?: number;
@@ -111,6 +113,80 @@ export type Database = {
           updated_at?: string;
           gpx_file_url?: string | null;
           google_maps_url?: string | null;
+        };
+      };
+      route_navigation_waypoints: {
+        Row: {
+          id: string;
+          route_id: string;
+          sequence_number: number;
+          lat: number;
+          lon: number;
+          distance_from_start: number;
+          base_driving_time: number;
+          google_maps_waypoint_url: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          route_id: string;
+          sequence_number: number;
+          lat: number;
+          lon: number;
+          distance_from_start: number;
+          base_driving_time: number;
+          google_maps_waypoint_url?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          route_id?: string;
+          sequence_number?: number;
+          lat?: number;
+          lon?: number;
+          distance_from_start?: number;
+          base_driving_time?: number;
+          google_maps_waypoint_url?: string | null;
+        };
+      };
+      route_major_points: {
+        Row: {
+          id: string;
+          route_id: string;
+          point_type: string;
+          name: string;
+          description: string | null;
+          lat: number;
+          lon: number;
+          distance_from_start: number;
+          base_driving_time: number;
+          stop_duration: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          route_id: string;
+          point_type: string;
+          name: string;
+          description?: string | null;
+          lat: number;
+          lon: number;
+          distance_from_start: number;
+          base_driving_time: number;
+          stop_duration?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          route_id?: string;
+          point_type?: string;
+          name?: string;
+          description?: string | null;
+          lat?: number;
+          lon?: number;
+          distance_from_start?: number;
+          base_driving_time?: number;
+          stop_duration?: number;
         };
       };
       admins: {

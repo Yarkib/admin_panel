@@ -2,11 +2,20 @@ import React, { useState, useEffect } from 'react';
 import { useRoutes } from '../../hooks/useRoutes';
 import { useCategories } from '../../hooks/useCategories';
 import { ElevationChart } from '../ElevationChart';
-import { GPXParser } from '../../utils/gpxParser';
-import { X, Upload, Trash2, FileText, ExternalLink, TrendingUp } from 'lucide-react';
+import { WaypointViewer } from './WaypointViewer';
+import { RouteMapPreview } from './RouteMapPreview';
+import { parseGPXWithIdentifiedWaypoints, ParsedGPXData, GPXParser, NavigationWaypoint, MajorPoint, DetectedPOI, GPXWaypoint } from '../../utils/gpxParser';
+import { saveManualCorrection } from '../../services/mapboxGeocodeService';
+import { FallbackPOI } from '../../services/fallbackPOIService';
+import { X, Upload, Trash2, FileText, ExternalLink, TrendingUp, Edit2, Check, X as XIcon } from 'lucide-react';
+
+import { Database } from '../../lib/supabase';
+
+type Route = Database['public']['Tables']['routes']['Row'];
+type GPXPoint = { lat: number; lon: number; elevation: number; time?: Date; distance: number };
 
 interface RouteModalProps {
-  route?: any;
+  route?: Route;
   onClose: () => void;
 }
 
@@ -31,10 +40,21 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
   const [uploading, setUploading] = useState(false);
   const [uploadingGpx, setUploadingGpx] = useState(false);
   const [processingGpx, setProcessingGpx] = useState(false);
-  const [elevationProfile, setElevationProfile] = useState<any[]>([]);
+  const [elevationProfile, setElevationProfile] = useState<GPXPoint[]>([]);
+  const [navigationWaypoints, setNavigationWaypoints] = useState<NavigationWaypoint[]>([]);
+  const [majorPoints, setMajorPoints] = useState<MajorPoint[]>([]);
+  const [detectedPOIs, setDetectedPOIs] = useState<DetectedPOI[]>([]);
+  const [fallbackPOIs, setFallbackPOIs] = useState<FallbackPOI[]>([]);
+  const [identifiedWaypoints, setIdentifiedWaypoints] = useState<GPXWaypoint[]>([]);
+  const [showIdentifiedWaypoints, setShowIdentifiedWaypoints] = useState(false);
+  const [generatingNavWaypoints, setGeneratingNavWaypoints] = useState(false);
+  const [identificationProgress, setIdentificationProgress] = useState({ completed: 0, total: 0, status: '' });
+  const [isIdentifying, setIsIdentifying] = useState(false);
+  const [editingWaypoint, setEditingWaypoint] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({ category: '', name: '' });
   const [error, setError] = useState('');
   
-  const { createRoute, updateRoute, uploadRouteImage, uploadGpxFile } = useRoutes();
+  const { updateRoute, uploadRouteImage, uploadGpxFile, createRouteWithWaypoints } = useRoutes();
   const { categories } = useCategories();
 
   useEffect(() => {
@@ -73,17 +93,20 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
       max_elevation: formData.max_elevation ? parseInt(formData.max_elevation) : null,
       start_point_name: formData.start_point_name || null,
       end_point_name: formData.end_point_name || null,
-      elevation_profile: elevationProfile.length > 0 ? elevationProfile : null,
+      elevation_profile: elevationProfile.length > 0 ? elevationProfile as unknown as Record<string, unknown> : null,
+      base_driving_duration: parseInt(formData.duration),
       category_id: formData.category_id || null,
       tags: formData.tags ? formData.tags.split(',').map(tag => tag.trim()) : [],
       images: formData.images,
       gpx_file_url: formData.gpx_file_url || null,
       google_maps_url: formData.google_maps_url || null,
+      navigationWaypoints,
+      majorPoints
     };
 
     const result = route
       ? await updateRoute(route.id, routeData)
-      : await createRoute(routeData);
+      : await createRouteWithWaypoints(routeData);
 
     if (result.error) {
       setError(result.error);
@@ -123,28 +146,105 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
   const processGpxData = async (gpxUrl: string) => {
     try {
       setProcessingGpx(true);
-      const gpxStats = await GPXParser.parseGPXFromUrl(gpxUrl);
+      setIsIdentifying(true);
+      
+      // Get GPX content
+      const response = await fetch(gpxUrl);
+      const gpxText = await response.text();
+      
+      console.log('🚀 Starting enhanced GPX processing with waypoint identification');
+      
+      // Use the new enhanced parser with progress tracking
+      const gpxData: ParsedGPXData = await parseGPXWithIdentifiedWaypoints(
+        gpxText,
+        (completed, total, status) => {
+          setIdentificationProgress({ completed, total, status });
+        }
+      );
+      
+      console.log('✅ Enhanced GPX processing complete:', gpxData);
+      
+      // Convert to legacy format for backward compatibility
+      const legacyWaypoints: GPXWaypoint[] = gpxData.waypoints.map((wp, index) => ({
+        id: `wpt_${index + 1}`,
+        name: wp.name,
+        description: wp.description,
+        lat: wp.lat,
+        lon: wp.lon,
+        sequenceNumber: index + 1,
+        distanceFromStart: 0, // Will be calculated if needed
+        baseDrivingTime: wp.drivingTimeFromStart || 0,
+        category: (['gas_station', 'restaurant', 'coffee_shop', 'scenic_point', 'rest_area'].includes(wp.category.toLowerCase().replace(' ', '_')) ? 
+          wp.category.toLowerCase().replace(' ', '_') : 'unknown') as 'gas_station' | 'restaurant' | 'coffee_shop' | 'scenic_point' | 'rest_area' | 'unknown',
+        identifiedName: wp.name,
+        identifiedAddress: wp.name || `${wp.lat.toFixed(4)}, ${wp.lon.toFixed(4)}`,
+        confidence: wp.confidence === 'high' ? 0.9 : wp.confidence === 'medium' ? 0.7 : wp.confidence === 'low' ? 0.5 : 0.1
+      }));
       
       // Only update empty fields to avoid overwriting user input
       setFormData(prev => ({
         ...prev,
-        distance: prev.distance || gpxStats.totalDistance.toString(),
-        duration: prev.duration || gpxStats.duration.toString(),
-        elevation_gain: prev.elevation_gain || gpxStats.elevationGain.toString(),
-        max_elevation: prev.max_elevation || gpxStats.maxElevation.toString(),
-        start_point_name: prev.start_point_name || gpxStats.startPointName || '',
-        end_point_name: prev.end_point_name || gpxStats.endPointName || '',
-        google_maps_url: prev.google_maps_url || gpxStats.googleMapsUrl,
+        distance: prev.distance || (gpxData.distance / 1000).toFixed(1),
+        // For now, estimate duration based on distance (will be improved with actual driving times)
+        duration: prev.duration || Math.round((gpxData.distance / 1000) / 50 * 60).toString(),
+        elevation_gain: prev.elevation_gain || gpxData.elevationGain.toString(),
+        start_point_name: prev.start_point_name || (gpxData.waypoints[0]?.name || 'Start'),
+        end_point_name: prev.end_point_name || (gpxData.waypoints[gpxData.waypoints.length - 1]?.name || 'End'),
       }));
       
-      // Store elevation profile for database
-      setElevationProfile(gpxStats.points);
+      // Store identified waypoints
+      setIdentifiedWaypoints(legacyWaypoints);
+      setShowIdentifiedWaypoints(gpxData.waypoints.length > 0);
+      
+      // Clear previous navigation waypoints (will be generated on demand)
+      setNavigationWaypoints([]);
+      setDetectedPOIs([]);
+      setFallbackPOIs([]);
+      setMajorPoints([]);
+      
+      console.log(`🎯 Found ${gpxData.waypoints.length} waypoints in GPX file`);
+      const identifiedCount = gpxData.waypoints.filter(w => w.confidence !== 'none').length;
+      console.log(`✅ Successfully identified ${identifiedCount} waypoints`);
+      
+      // Log category breakdown
+      const categories = gpxData.waypoints.reduce((acc, wp) => {
+        acc[wp.category] = (acc[wp.category] || 0) + 1;
+        return acc;
+      }, {} as Record<string, number>);
+      console.log('Categories found:', categories);
       
     } catch (err) {
-      console.error('Error processing GPX:', err);
+      console.error('💥 Error processing GPX:', err);
       setError(err instanceof Error ? err.message : 'Failed to process GPX file');
     } finally {
       setProcessingGpx(false);
+      setIsIdentifying(false);
+      setIdentificationProgress({ completed: 0, total: 0, status: '' });
+    }
+  };
+  
+  const generateNavigationWaypoints = async () => {
+    if (!formData.gpx_file_url) return;
+    
+    try {
+      setGeneratingNavWaypoints(true);
+      
+      const response = await fetch(formData.gpx_file_url);
+      const gpxText = await response.text();
+      
+      const navWaypoints = await GPXParser.generateNavigationWaypointsFromRoute(
+        gpxText,
+        formData.difficulty
+      );
+      
+      setNavigationWaypoints(navWaypoints);
+      console.log(`Generated ${navWaypoints.length} navigation waypoints every 5 miles`);
+      
+    } catch (err) {
+      console.error('Error generating navigation waypoints:', err);
+      setError(err instanceof Error ? err.message : 'Failed to generate navigation waypoints');
+    } finally {
+      setGeneratingNavWaypoints(false);
     }
   };
 
@@ -204,11 +304,41 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
     setUploadingGpx(false);
   };
 
-  const removeImage = (index: number) => {
-    setFormData(prev => ({
-      ...prev,
-      images: prev.images.filter((_, i) => i !== index)
-    }));
+  const handleEditWaypoint = (waypoint: GPXWaypoint) => {
+    setEditingWaypoint(waypoint.id);
+    setEditForm({
+      category: waypoint.category || 'unknown',
+      name: waypoint.identifiedName || waypoint.name || ''
+    });
+  };
+
+  const handleSaveEdit = (waypoint: GPXWaypoint) => {
+    if (!editForm.category || !editForm.name) return;
+    
+    // Save manual correction
+    saveManualCorrection(waypoint.lat, waypoint.lon, editForm.category, editForm.name);
+    
+    // Update the waypoint in the UI
+    setIdentifiedWaypoints(prev => 
+      prev.map(wp => 
+        wp.id === waypoint.id 
+          ? {
+              ...wp,
+              category: editForm.category as any,
+              identifiedName: editForm.name,
+              confidence: 0.9 // High confidence for manual corrections
+            }
+          : wp
+      )
+    );
+    
+    setEditingWaypoint(null);
+    console.log(`✅ Manual correction saved: ${editForm.name} → ${editForm.category}`);
+  };
+
+  const handleCancelEdit = () => {
+    setEditingWaypoint(null);
+    setEditForm({ category: '', name: '' });
   };
 
   return (
@@ -465,6 +595,244 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
                     </button>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Identified Waypoints Section */}
+            {showIdentifiedWaypoints && (
+              <div className="mt-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-lg font-medium text-gray-900">Route Waypoints</h3>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={generateNavigationWaypoints}
+                      disabled={generatingNavWaypoints}
+                      className="bg-blue-600 text-white px-4 py-2 text-sm rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+                    >
+                      {generatingNavWaypoints ? 'Generating...' : 'Generate 5-Mile Waypoints'}
+                    </button>
+                  </div>
+                </div>
+                
+                {identifiedWaypoints.length > 0 ? (
+                  <div className="bg-gray-50 rounded-lg p-4">
+                    <div className="grid gap-2 max-h-60 overflow-y-auto">
+                      {identifiedWaypoints.map((waypoint) => {
+                        const categoryIcons = {
+                          gas_station: '⛽',
+                          restaurant: '🍽️',
+                          coffee_shop: '☕',
+                          scenic_point: '🏞️',
+                          rest_area: '🛌',
+                          unknown: '📍'
+                        };
+                        
+                        const categoryColors = {
+                          gas_station: 'text-red-600 bg-red-50',
+                          restaurant: 'text-orange-600 bg-orange-50',
+                          coffee_shop: 'text-yellow-600 bg-yellow-50',
+                          scenic_point: 'text-green-600 bg-green-50',
+                          rest_area: 'text-blue-600 bg-blue-50',
+                          unknown: 'text-gray-600 bg-gray-50'
+                        };
+                        
+                        const currentCategory = waypoint.category || 'unknown';
+                        
+                        return (
+                          <div key={waypoint.id} className="flex items-center justify-between p-3 bg-white rounded border">
+                            <div className="flex items-center gap-3">
+                              <span className={`px-2 py-1 rounded text-sm font-medium ${categoryColors[currentCategory]}`}>
+                                {categoryIcons[currentCategory]} {currentCategory.replace('_', ' ').toUpperCase()}
+                              </span>
+                              <div>
+                                <div className="font-medium text-gray-900">
+                                  {waypoint.identifiedName || waypoint.name || `Waypoint ${waypoint.sequenceNumber}`}
+                                </div>
+                                {waypoint.identifiedAddress && (
+                                  <div className="text-sm text-gray-600">{waypoint.identifiedAddress}</div>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <div className="text-right text-sm text-gray-500">
+                                <div>{waypoint.distanceFromStart.toFixed(1)} km</div>
+                                <div>{Math.round(waypoint.baseDrivingTime)} min</div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleEditWaypoint(waypoint)}
+                                className="p-1 text-blue-600 hover:text-blue-800 transition-colors"
+                                title="Edit waypoint"
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    
+                    {/* Progress indicator during identification */}
+                    {isIdentifying && (
+                      <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded">
+                        <div className="text-blue-800 text-sm font-medium mb-2">
+                          🔍 {identificationProgress.status}
+                        </div>
+                        {identificationProgress.total > 0 && (
+                          <div className="w-full bg-blue-200 rounded-full h-2">
+                            <div 
+                              className="bg-blue-600 h-2 rounded-full transition-all duration-300" 
+                              style={{ width: `${(identificationProgress.completed / identificationProgress.total) * 100}%` }}
+                            ></div>
+                          </div>
+                        )}
+                        <div className="text-blue-700 text-xs mt-1">
+                          {identificationProgress.completed} of {identificationProgress.total} waypoints processed
+                        </div>
+                      </div>
+                    )}
+                    
+                    {navigationWaypoints.length > 0 && (
+                      <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded">
+                        <div className="text-blue-800 text-sm font-medium">
+                          ✅ Generated {navigationWaypoints.length} navigation waypoints every 5 miles
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="bg-amber-50 rounded-lg p-4 border border-amber-200">
+                    <div className="text-amber-800 text-sm font-medium mb-2">
+                      📍 No Waypoints Found in GPX File
+                    </div>
+                    <div className="text-amber-700 text-sm mb-3">
+                      This GPX file contains only track points (route path) but no waypoints. You can:
+                    </div>
+                    <div className="space-y-2">
+                      <div className="text-amber-700 text-sm">
+                        • Generate navigation waypoints every 5 miles using the button above
+                      </div>
+                      <div className="text-amber-700 text-sm">
+                        • Or manually add waypoints to your GPX file using GPS software
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Interactive Map Preview */}
+            {(navigationWaypoints.length > 0 || detectedPOIs.length > 0 || fallbackPOIs.length > 0 || identifiedWaypoints.length > 0 || elevationProfile.length > 0) && (
+              <div className="mt-6">
+                <h3 className="text-lg font-medium text-gray-900 mb-4">Route Map</h3>
+                
+                {/* Mapbox Token Info Banner */}
+                {import.meta.env.VITE_MAPBOX_ACCESS_TOKEN === 'pk.eyJ1IjoibWFwYm94IiwiYSI6ImNpejY4NXVycTA2emYycXBndHRqcmZ3N3gifQ.rJcFIG214AriISLbB6B5aw' && (
+                  <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                    <div className="text-blue-800 text-sm font-medium mb-1">
+                      🗺️ Interactive Maps Available
+                    </div>
+                    <div className="text-blue-700 text-sm">
+                      Get a free Mapbox token at <a href="https://mapbox.com" target="_blank" rel="noopener noreferrer" className="underline">mapbox.com</a> for interactive maps with satellite imagery, zoom, and click interactions.
+                    </div>
+                  </div>
+                )}
+                
+                <RouteMapPreview
+                  navigationWaypoints={navigationWaypoints}
+                  majorPoints={majorPoints}
+                  detectedPOIs={detectedPOIs}
+                  fallbackPOIs={fallbackPOIs}
+                  identifiedWaypoints={identifiedWaypoints}
+                  routePoints={elevationProfile.map(p => ({ lat: p.lat, lon: p.lon }))}
+                  className="mb-6"
+                />
+              </div>
+            )}
+
+            {/* Waypoint and POI Viewer */}
+            {(navigationWaypoints.length > 0 || majorPoints.length > 0 || detectedPOIs.length > 0 || fallbackPOIs.length > 0) && (
+              <div className="mt-6">
+                <WaypointViewer
+                  navigationWaypoints={navigationWaypoints}
+                  majorPoints={majorPoints}
+                />
+                
+                {/* Detected POIs Section */}
+                {detectedPOIs.length > 0 && (
+                  <div className="mt-4 p-4 bg-blue-50 rounded-lg">
+                    <h4 className="text-md font-medium text-blue-900 mb-3">
+                      🤖 Auto-Detected Points of Interest ({detectedPOIs.length})
+                    </h4>
+                    <div className="text-sm text-blue-700 mb-2">
+                      These POIs were automatically detected near your route waypoints using Mapbox.
+                    </div>
+                    <div className="space-y-2 max-h-48 overflow-y-auto">
+                      {detectedPOIs.slice(0, 10).map((poi) => (
+                        <div key={poi.id} className="flex items-center justify-between p-2 bg-white rounded border">
+                          <div>
+                            <span className="font-medium">{poi.name}</span>
+                            <span className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded-full ml-2">
+                              {poi.category.replace('_', ' ')}
+                            </span>
+                            <div className="text-xs text-gray-500 mt-1">
+                              {poi.distanceFromWaypoint}m from waypoint {poi.nearestWaypointSequence}
+                            </div>
+                          </div>
+                          <div className="text-right text-xs text-gray-600">
+                            <div>{poi.distanceFromStart.toFixed(1)} km</div>
+                            <div>{Math.round(poi.baseDrivingTime)} min</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {detectedPOIs.length > 10 && (
+                      <div className="text-xs text-blue-600 mt-2">
+                        Showing first 10 of {detectedPOIs.length} detected POIs
+                      </div>
+                    )}
+                  </div>
+                )}
+                
+                {/* Fallback POIs Section */}
+                {fallbackPOIs.length > 0 && (
+                  <div className="mt-4 p-4 bg-amber-50 rounded-lg">
+                    <h4 className="text-md font-medium text-amber-900 mb-3">
+                      🎯 Strategic Route Points ({fallbackPOIs.length})
+                    </h4>
+                    <div className="text-sm text-amber-700 mb-2">
+                      {detectedPOIs.length > 0 
+                        ? "Additional strategic stops to ensure adequate route coverage."
+                        : "Strategic stops generated when automatic detection is unavailable."
+                      }
+                    </div>
+                    <div className="space-y-2 max-h-48 overflow-y-auto">
+                      {fallbackPOIs.slice(0, 10).map((poi) => (
+                        <div key={poi.id} className="flex items-center justify-between p-2 bg-white rounded border">
+                          <div>
+                            <span className="font-medium">{poi.name}</span>
+                            <span className="text-xs bg-amber-100 text-amber-800 px-2 py-1 rounded-full ml-2">
+                              {poi.category.replace('_', ' ')}
+                            </span>
+                            <div className="text-xs text-gray-500 mt-1">
+                              Strategic placement - {poi.source === 'strategic' ? 'Route optimization' : 'Fallback coverage'}
+                            </div>
+                          </div>
+                          <div className="text-right text-xs text-gray-600">
+                            <div>{poi.distanceFromStart.toFixed(1)} km</div>
+                            <div>{Math.round(poi.baseDrivingTime)} min</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {fallbackPOIs.length > 10 && (
+                      <div className="text-xs text-amber-600 mt-2">
+                        Showing first 10 of {fallbackPOIs.length} strategic POIs
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
