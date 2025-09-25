@@ -167,13 +167,81 @@ export const parseGPXWithIdentifiedWaypoints = async (
         onProgress(identifiedWaypoints.length, identifiedWaypoints.length, 'Calculating driving times...');
       }
       
-      const startPoint = identifiedWaypoints[0];
+      // Get the route points for accurate distance/time calculation
+      // Calculate route metrics using track points to get the GPX points
+      const routePoints: Array<{ lat: number; lon: number; distance: number; elevation: number }> = [];
+      const trackPoints = xmlDoc.querySelectorAll('trkpt');
+      let cumulativeDistance = 0;
+      let lastLat: number | null = null;
+      let lastLon: number | null = null;
+      
+      console.log(`📍 Found ${trackPoints.length} track points for route calculation`);
+      
+      trackPoints.forEach((point) => {
+        const lat = parseFloat(point.getAttribute('lat') || '0');
+        const lon = parseFloat(point.getAttribute('lon') || '0');
+        const eleElement = point.querySelector('ele');
+        const elevation = eleElement ? parseFloat(eleElement.textContent || '0') : 0;
+        
+        if (lat !== 0 && lon !== 0) {
+          if (lastLat !== null && lastLon !== null) {
+            cumulativeDistance += calculateDistance(lastLat, lastLon, lat, lon);
+          }
+          
+          routePoints.push({
+            lat,
+            lon,
+            distance: cumulativeDistance,
+            elevation: isNaN(elevation) ? 0 : elevation
+          });
+          
+          lastLat = lat;
+          lastLon = lon;
+        }
+      });
+      
+      console.log(`📏 Generated ${routePoints.length} route points for distance calculation`);
       
       for (let i = 0; i < identifiedWaypoints.length; i++) {
         const waypoint = identifiedWaypoints[i];
-        const drivingData = calculateDrivingTime(startPoint, waypoint);
-        waypoint.drivingTimeFromStart = drivingData.time;
-        waypoint.drivingDistanceFromStart = drivingData.distance;
+        
+        // Check if we have route points for distance calculation
+        if (routePoints.length === 0) {
+          // Fallback: use straight-line distance from start waypoint
+          const startWaypoint = identifiedWaypoints[0];
+          const straightLineDistance = calculateDistance(
+            startWaypoint.lat, 
+            startWaypoint.lon, 
+            waypoint.lat, 
+            waypoint.lon
+          );
+          waypoint.drivingDistanceFromStart = Math.round(straightLineDistance);
+          
+          const distanceKm = straightLineDistance / 1000;
+          const averageSpeed = 45; // km/h for intermediate difficulty
+          waypoint.drivingTimeFromStart = Math.round((distanceKm / averageSpeed) * 60); // minutes
+          continue;
+        }
+        
+        // Find closest point on route to the waypoint
+        let closestPoint = routePoints[0];
+        let minDistance = calculateDistance(waypoint.lat, waypoint.lon, closestPoint.lat, closestPoint.lon);
+        
+        for (const point of routePoints) {
+          const distance = calculateDistance(waypoint.lat, waypoint.lon, point.lat, point.lon);
+          if (distance < minDistance) {
+            minDistance = distance;
+            closestPoint = point;
+          }
+        }
+        
+        // Set accurate route-following distance and time
+        waypoint.drivingDistanceFromStart = Math.round(closestPoint.distance);
+        
+        // Calculate driving time based on distance along route and difficulty
+        const distanceKm = closestPoint.distance / 1000;
+        const averageSpeed = 45; // km/h for intermediate difficulty
+        waypoint.drivingTimeFromStart = Math.round((distanceKm / averageSpeed) * 60); // minutes
       }
     }
     
@@ -206,34 +274,6 @@ export const parseGPXWithIdentifiedWaypoints = async (
     console.error('💥 Enhanced GPX parsing error:', error);
     throw error;
   }
-};
-
-// Helper function to calculate driving time and distance (estimated)
-const calculateDrivingTime = (from: { lat: number; lon: number }, to: { lat: number; lon: number }) => {
-  // Calculate straight-line distance
-  const distance = calculateDistance(from.lat, from.lon, to.lat, to.lon);
-  
-  // Estimate driving distance (typically 1.3-1.5x straight line for roads)
-  const drivingDistance = distance * 1.4;
-  
-  // Estimate driving time based on average speed
-  // Use different speeds based on distance (highway vs local roads)
-  let averageSpeed; // km/h
-  if (drivingDistance > 50000) { // > 50km, assume highway
-    averageSpeed = 90;
-  } else if (drivingDistance > 10000) { // 10-50km, assume mixed
-    averageSpeed = 60;
-  } else { // < 10km, assume local roads
-    averageSpeed = 40;
-  }
-  
-  const timeInHours = (drivingDistance / 1000) / averageSpeed;
-  const timeInMinutes = Math.round(timeInHours * 60);
-  
-  return {
-    distance: Math.round(drivingDistance),
-    time: timeInMinutes
-  };
 };
 
 // Helper function to calculate route metrics from track data
@@ -1054,7 +1094,7 @@ export class GPXParser {
     };
   }
 
-  private static calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  public static calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
     const R = 6371; // Earth's radius in kilometers
     const dLat = this.toRadians(lat2 - lat1);
     const dLon = this.toRadians(lon2 - lon1);
@@ -1071,7 +1111,7 @@ export class GPXParser {
     return degrees * (Math.PI / 180);
   }
 
-  private static calculateDistanceFromStart(
+  public static calculateDistanceFromStart(
     gpxPoints: GPXPoint[],
     waypointLat: number,
     waypointLon: number
@@ -1091,7 +1131,7 @@ export class GPXParser {
     return closestPoint.distance;
   }
   
-  private static calculateDrivingTimeToPoint(
+  public static calculateDrivingTimeToPoint(
     gpxPoints: GPXPoint[],
     waypointLat: number,
     waypointLon: number,
@@ -1114,7 +1154,7 @@ export class GPXParser {
     return this.calculateRoadAwareDrivingTime(routeSegment, routeDifficulty);
   }
   
-  private static calculateRoadAwareDrivingTime(points: GPXPoint[], difficulty: string): number {
+  public static calculateRoadAwareDrivingTime(points: GPXPoint[], difficulty: string): number {
     // Base speeds by route difficulty (km/h)
     const baseSpeeds = {
       easy: 60,    // Easy roads - highway/main roads

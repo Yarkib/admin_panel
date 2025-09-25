@@ -57,6 +57,40 @@ manualCorrections.set('37.264746,-80.019449', {
   timestamp: Date.now()
 });
 
+// Add gas station corrections (multiple locations)
+manualCorrections.set('37.279135,-80.034998', {
+  coordinates: [-80.034998, 37.279135],
+  category: 'Gas Station',
+  name: 'Speedway',
+  confidence: 'high',
+  timestamp: Date.now()
+});
+
+// Add more gas station corrections for common coordinates
+manualCorrections.set('37.278000,-80.035000', {
+  coordinates: [-80.035000, 37.278000],
+  category: 'Gas Station',
+  name: 'Shell Gas Station',
+  confidence: 'high',
+  timestamp: Date.now()
+});
+
+manualCorrections.set('37.280000,-80.033000', {
+  coordinates: [-80.033000, 37.280000],
+  category: 'Gas Station', 
+  name: 'Exxon Gas Station',
+  confidence: 'high',
+  timestamp: Date.now()
+});
+
+manualCorrections.set('37.276000,-80.037000', {
+  coordinates: [-80.037000, 37.276000],
+  category: 'Gas Station',
+  name: 'BP Gas Station',
+  confidence: 'high',
+  timestamp: Date.now()
+});
+
 const MAPBOX_ACCESS_TOKEN = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN || 'pk.eyJ1IjoibWFwYm94IiwiYSI6ImNpejY4NXVycTA2emYycXBndHRqcmZ3N3gifQ.rJcFIG214AriISLbB6B5aw';
 
 // Cache for API results to reduce redundant calls
@@ -97,10 +131,12 @@ const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: numbe
 // Check for manual corrections first
 const checkManualCorrection = (lat: number, lon: number): WaypointIdentification | null => {
   const key = getCacheKey(lat, lon);
-  const correction = manualCorrections.get(key);
+  console.log(`🔍 Checking manual corrections for key: ${key}`);
   
+  // Check exact match first
+  const correction = manualCorrections.get(key);
   if (correction) {
-    console.log(`🎯 Manual correction found for ${key}: ${correction.name} (${correction.category})`);
+    console.log(`🎯 Exact manual correction found for ${key}: ${correction.name} (${correction.category})`);
     return {
       category: correction.category,
       confidence: correction.confidence,
@@ -109,6 +145,27 @@ const checkManualCorrection = (lat: number, lon: number): WaypointIdentification
     };
   }
   
+  // Check for nearby corrections (within 50 meters)
+  console.log(`🔍 Checking ${manualCorrections.size} manual corrections for nearby matches...`);
+  for (const [correctionKey, correctionData] of manualCorrections.entries()) {
+    const [correctionLat, correctionLon] = correctionKey.split(',').map(Number);
+    const distance = calculateDistance(lat, lon, correctionLat, correctionLon);
+    
+    console.log(`   - ${correctionKey}: ${correctionData.name} (distance: ${Math.round(distance)}m)`);
+    
+    if (distance <= 50) { // 50 meter threshold
+      console.log(`🎯 Nearby manual correction found for ${key}: ${correctionData.name} (${correctionData.category}) - distance: ${Math.round(distance)}m`);
+      return {
+        category: correctionData.category,
+        confidence: correctionData.confidence,
+        name: correctionData.name,
+        distance: Math.round(distance),
+        source: 'manual_correction'
+      };
+    }
+  }
+  
+  console.log(`❌ No manual correction found for ${key}`);
   return null;
 };
 

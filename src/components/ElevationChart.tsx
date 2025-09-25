@@ -9,6 +9,7 @@ import {
   Tooltip,
   Legend,
   Filler,
+  TooltipItem,
 } from 'chart.js';
 import { Line } from 'react-chartjs-2';
 import { TrendingUp } from 'lucide-react';
@@ -318,11 +319,11 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
         borderColor: '#000000',
         borderWidth: 1,
         callbacks: {
-          label: function(context: any) {
+          label: function(context: TooltipItem<'line'>) {
             const elevation = context.parsed.y;
             return `Elevation: ${elevation.toFixed(0)}m`;
           },
-          title: function(context: any) {
+          title: function(context: TooltipItem<'line'>[]) {
             const distance = parseFloat(context[0].label);
             return `Distance: ${distance.toFixed(2)} km`;
           },
@@ -346,7 +347,7 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
         ticks: {
           color: '#6b7280',
           maxTicksLimit: 8,
-          callback: function(value: any, index: number) {
+          callback: function(value: string | number, index: number) {
             const distance = parseFloat(sampledData[index]?.distance.toFixed(2) || '0');
             return `${distance}`;
           },
@@ -367,8 +368,8 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
         },
         ticks: {
           color: '#6b7280',
-          callback: function(value: any) {
-            return `${Math.round(value)}m`;
+          callback: function(value: string | number) {
+            return `${Math.round(Number(value))}m`;
           },
         },
         beginAtZero: false,

@@ -5,9 +5,8 @@ import { ElevationChart } from '../ElevationChart';
 import { WaypointViewer } from './WaypointViewer';
 import { RouteMapPreview } from './RouteMapPreview';
 import { parseGPXWithIdentifiedWaypoints, ParsedGPXData, GPXParser, NavigationWaypoint, MajorPoint, DetectedPOI, GPXWaypoint } from '../../utils/gpxParser';
-import { saveManualCorrection } from '../../services/mapboxGeocodeService';
 import { FallbackPOI } from '../../services/fallbackPOIService';
-import { X, Upload, Trash2, FileText, ExternalLink, TrendingUp, Edit2, Check, X as XIcon } from 'lucide-react';
+import { X, Upload, Trash2, FileText, ExternalLink, TrendingUp } from 'lucide-react';
 
 import { Database } from '../../lib/supabase';
 
@@ -50,8 +49,6 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
   const [generatingNavWaypoints, setGeneratingNavWaypoints] = useState(false);
   const [identificationProgress, setIdentificationProgress] = useState({ completed: 0, total: 0, status: '' });
   const [isIdentifying, setIsIdentifying] = useState(false);
-  const [editingWaypoint, setEditingWaypoint] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState({ category: '', name: '' });
   const [error, setError] = useState('');
   
   const { updateRoute, uploadRouteImage, uploadGpxFile, createRouteWithWaypoints } = useRoutes();
@@ -304,41 +301,11 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
     setUploadingGpx(false);
   };
 
-  const handleEditWaypoint = (waypoint: GPXWaypoint) => {
-    setEditingWaypoint(waypoint.id);
-    setEditForm({
-      category: waypoint.category || 'unknown',
-      name: waypoint.identifiedName || waypoint.name || ''
-    });
-  };
-
-  const handleSaveEdit = (waypoint: GPXWaypoint) => {
-    if (!editForm.category || !editForm.name) return;
-    
-    // Save manual correction
-    saveManualCorrection(waypoint.lat, waypoint.lon, editForm.category, editForm.name);
-    
-    // Update the waypoint in the UI
-    setIdentifiedWaypoints(prev => 
-      prev.map(wp => 
-        wp.id === waypoint.id 
-          ? {
-              ...wp,
-              category: editForm.category as any,
-              identifiedName: editForm.name,
-              confidence: 0.9 // High confidence for manual corrections
-            }
-          : wp
-      )
-    );
-    
-    setEditingWaypoint(null);
-    console.log(`✅ Manual correction saved: ${editForm.name} → ${editForm.category}`);
-  };
-
-  const handleCancelEdit = () => {
-    setEditingWaypoint(null);
-    setEditForm({ category: '', name: '' });
+  const removeImage = (index: number) => {
+    setFormData(prev => ({
+      ...prev,
+      images: prev.images.filter((_, i) => i !== index)
+    }));
   };
 
   return (
@@ -654,19 +621,9 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
                                 )}
                               </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <div className="text-right text-sm text-gray-500">
-                                <div>{waypoint.distanceFromStart.toFixed(1)} km</div>
-                                <div>{Math.round(waypoint.baseDrivingTime)} min</div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleEditWaypoint(waypoint)}
-                                className="p-1 text-blue-600 hover:text-blue-800 transition-colors"
-                                title="Edit waypoint"
-                              >
-                                <Edit2 className="w-4 h-4" />
-                              </button>
+                            <div className="text-right text-sm text-gray-500">
+                              <div>{waypoint.distanceFromStart.toFixed(1)} km</div>
+                              <div>{Math.round(waypoint.baseDrivingTime)} min</div>
                             </div>
                           </div>
                         );
