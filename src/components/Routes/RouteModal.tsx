@@ -169,7 +169,7 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
         lat: wp.lat,
         lon: wp.lon,
         sequenceNumber: index + 1,
-        distanceFromStart: 0, // Will be calculated if needed
+        distanceFromStart: (wp.drivingDistanceFromStart || 0) / 1000, // Convert meters to km
         baseDrivingTime: wp.drivingTimeFromStart || 0,
         category: (['gas_station', 'restaurant', 'coffee_shop', 'scenic_point', 'rest_area'].includes(wp.category.toLowerCase().replace(' ', '_')) ? 
           wp.category.toLowerCase().replace(' ', '_') : 'unknown') as 'gas_station' | 'restaurant' | 'coffee_shop' | 'scenic_point' | 'rest_area' | 'unknown',
