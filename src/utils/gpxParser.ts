@@ -839,7 +839,7 @@ export class GPXParser {
         elevation,
         sequenceNumber: waypointSequence++,
         distanceFromStart,
-        baseDrivingTime,
+        baseDrivingTime: baseDrivingTime,
         category: 'unknown'
       };
       

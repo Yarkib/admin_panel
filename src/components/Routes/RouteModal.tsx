@@ -5,8 +5,10 @@ import { ElevationChart } from '../ElevationChart';
 import { WaypointViewer } from './WaypointViewer';
 import { RouteMapPreview } from './RouteMapPreview';
 import { parseGPXWithIdentifiedWaypoints, ParsedGPXData, GPXParser, NavigationWaypoint, MajorPoint, DetectedPOI, GPXWaypoint } from '../../utils/gpxParser';
+import { saveManualCorrection } from '../../services/mapboxGeocodeService';
+import { MapboxMatrixService, MatrixCoordinate } from '../../services/mapboxMatrixService';
 import { FallbackPOI } from '../../services/fallbackPOIService';
-import { X, Upload, Trash2, FileText, ExternalLink, TrendingUp } from 'lucide-react';
+import { X, Upload, Trash2, FileText, ExternalLink, TrendingUp, Edit2, Check, X as XIcon } from 'lucide-react';
 
 import { Database } from '../../lib/supabase';
 
@@ -49,6 +51,8 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
   const [generatingNavWaypoints, setGeneratingNavWaypoints] = useState(false);
   const [identificationProgress, setIdentificationProgress] = useState({ completed: 0, total: 0, status: '' });
   const [isIdentifying, setIsIdentifying] = useState(false);
+  const [editingWaypoint, setEditingWaypoint] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({ category: '', name: '' });
   const [error, setError] = useState('');
   
   const { updateRoute, uploadRouteImage, uploadGpxFile, createRouteWithWaypoints } = useRoutes();
@@ -80,38 +84,205 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
     setLoading(true);
     setError('');
 
+    // Ensure we have a valid base_driving_duration
+    let baseDrivingDuration = parseInt(formData.duration) || 0;
+    if (majorPoints.length > 0 && majorPoints.some(mp => mp.baseDrivingTime > 0)) {
+      baseDrivingDuration = Math.max(...majorPoints.map(mp => mp.baseDrivingTime)) || baseDrivingDuration;
+    }
+
+    // Build route data object with proper typing
     const routeData = {
       name: formData.name,
       description: formData.description,
-      distance: parseFloat(formData.distance),
-      duration: parseInt(formData.duration),
+      distance: parseFloat(formData.distance) || 0,
+      duration: parseInt(formData.duration) || 0,
       difficulty: formData.difficulty,
       elevation_gain: formData.elevation_gain ? parseInt(formData.elevation_gain) : null,
       max_elevation: formData.max_elevation ? parseInt(formData.max_elevation) : null,
       start_point_name: formData.start_point_name || null,
       end_point_name: formData.end_point_name || null,
       elevation_profile: elevationProfile.length > 0 ? elevationProfile as unknown as Record<string, unknown> : null,
-      base_driving_duration: parseInt(formData.duration),
+      base_driving_duration: baseDrivingDuration,
       category_id: formData.category_id || null,
       tags: formData.tags ? formData.tags.split(',').map(tag => tag.trim()) : [],
       images: formData.images,
       gpx_file_url: formData.gpx_file_url || null,
       google_maps_url: formData.google_maps_url || null,
-      navigationWaypoints,
-      majorPoints
+      // These will be handled separately in the updateRoute function
     };
 
+    console.log('Submitting route data:', routeData);
+
     const result = route
-      ? await updateRoute(route.id, routeData)
-      : await createRouteWithWaypoints(routeData);
+      ? await updateRoute(route.id, { 
+          ...routeData,
+          navigationWaypoints: navigationWaypoints && navigationWaypoints.length > 0 ? navigationWaypoints : undefined,
+          majorPoints: majorPoints && majorPoints.length > 0 ? majorPoints : undefined
+        })
+      : await createRouteWithWaypoints({ 
+          ...routeData,
+          navigationWaypoints: navigationWaypoints && navigationWaypoints.length > 0 ? navigationWaypoints : undefined,
+          majorPoints: majorPoints && majorPoints.length > 0 ? majorPoints : undefined
+        });
 
     if (result.error) {
-      setError(result.error);
+      console.error('Route submission error:', result.error);
+      // Show a more user-friendly error message
+      const errorMessage = result.error.includes('constraint') 
+        ? 'Invalid data provided. Please check all fields are correctly filled.'
+        : result.error.includes('permission') 
+        ? 'Permission denied. Please check your account permissions.'
+        : result.error;
+      setError(errorMessage);
     } else {
       onClose();
     }
     
     setLoading(false);
+  };
+
+  const handleEditWaypoint = (waypoint: GPXWaypoint) => {
+    setEditingWaypoint(waypoint.id);
+    setEditForm({
+      category: waypoint.category || 'unknown',
+      name: waypoint.identifiedName || waypoint.name || ''
+    });
+  };
+
+  const handleSaveWaypoint = async (waypointId: string) => {
+    const waypoint = identifiedWaypoints.find(w => w.id === waypointId);
+    if (!waypoint) return;
+
+    // Update the waypoint in the local state
+    const updatedWaypoints = identifiedWaypoints.map(w => {
+      if (w.id === waypointId) {
+        // Normalize category to match our expected format
+        let normalizedCategory: 'gas_station' | 'restaurant' | 'coffee_shop' | 'unknown' = 'unknown';
+        const categoryLower = editForm.category.toLowerCase();
+        
+        if (categoryLower.includes('gas') || categoryLower.includes('fuel') || categoryLower.includes('station')) {
+          normalizedCategory = 'gas_station';
+        } else if (categoryLower.includes('restaurant') || categoryLower.includes('dining') || categoryLower.includes('steakhouse')) {
+          normalizedCategory = 'restaurant';
+        } else if (categoryLower.includes('coffee') || categoryLower.includes('cafe')) {
+          normalizedCategory = 'coffee_shop';
+        }
+        
+        return {
+          ...w,
+          category: normalizedCategory,
+          identifiedName: editForm.name,
+          name: editForm.name
+        };
+      }
+      return w;
+    });
+
+    setIdentifiedWaypoints(updatedWaypoints);
+
+    // Save manual correction for future use
+    if (editForm.category !== 'unknown') {
+      await saveManualCorrection(
+        waypoint.lat, 
+        waypoint.lon, 
+        editForm.category === 'gas_station' ? 'Gas Station' : 
+        editForm.category === 'restaurant' ? 'Restaurant' : 
+        editForm.category === 'coffee_shop' ? 'Coffee Shop' : 'Unknown',
+        editForm.name
+      );
+    }
+
+    // Recalculate travel times after editing waypoint
+    console.log('🔄 Recalculating travel times after waypoint edit...');
+    const waypointsWithUpdatedTimes = await calculateAccurateTravelTimes(updatedWaypoints);
+    setIdentifiedWaypoints(waypointsWithUpdatedTimes);
+    
+    // Update major points - only include non-unknown waypoints
+    const majorWaypoints = waypointsWithUpdatedTimes
+      .filter(w => w.category !== 'unknown')
+      .map(w => {
+        // Normalize category for major points
+        let normalizedType: 'gas_station' | 'restaurant' | 'coffee_shop' = 'gas_station';
+        if (w.category === 'restaurant') {
+          normalizedType = 'restaurant';
+        } else if (w.category === 'coffee_shop') {
+          normalizedType = 'coffee_shop';
+        }
+        
+        return {
+          id: w.id,
+          type: normalizedType,
+          name: w.identifiedName || w.name || `Waypoint ${w.sequenceNumber}`,
+          description: w.description || null,
+          lat: w.lat,
+          lon: w.lon,
+          distanceFromStart: w.distanceFromStart || 0,
+          baseDrivingTime: w.baseDrivingTime || 0,
+          stopDuration: w.category === 'gas_station' ? 10 : 
+                       w.category === 'restaurant' ? 60 : 
+                       w.category === 'coffee_shop' ? 15 : 0
+        };
+      }) as MajorPoint[];
+    
+    setMajorPoints(majorWaypoints);
+    setEditingWaypoint(null);
+  };
+
+  const handleCancelEdit = () => {
+    setEditingWaypoint(null);
+    setEditForm({ category: '', name: '' });
+  };
+
+  const calculateAccurateTravelTimes = async (waypoints: GPXWaypoint[]) => {
+    if (waypoints.length < 2) return waypoints;
+
+    try {
+      console.log('🚗 Calculating accurate travel times using Mapbox Matrix API...');
+      
+      // Convert waypoints to matrix coordinates
+      const matrixCoordinates: MatrixCoordinate[] = waypoints.map(wp => ({
+        lat: wp.lat,
+        lon: wp.lon,
+        name: wp.name || `Waypoint ${wp.sequenceNumber}`
+      }));
+
+      // Calculate travel times from start to each waypoint
+      const matrixResults = await MapboxMatrixService.calculateTravelMatrix(
+        matrixCoordinates,
+        'driving'
+      );
+
+      // Update waypoints with accurate travel times
+      const updatedWaypoints = waypoints.map((waypoint, index) => {
+        if (index === 0) {
+          // First waypoint is the start point
+          return {
+            ...waypoint,
+            baseDrivingTime: 0,
+            distanceFromStart: 0
+          };
+        }
+
+        const matrixResult = matrixResults.find(result => result.toIndex === index);
+        if (matrixResult) {
+          return {
+            ...waypoint,
+            baseDrivingTime: matrixResult.duration,
+            distanceFromStart: matrixResult.distance / 1000 // convert to km
+          };
+        }
+
+        return waypoint;
+      });
+
+      console.log('✅ Travel times updated with Mapbox Matrix API results');
+      return updatedWaypoints;
+
+    } catch (error) {
+      console.error('⚠️ Failed to calculate accurate travel times:', error);
+      console.log('🔄 Using fallback time calculations');
+      return waypoints;
+    }
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
@@ -162,21 +333,37 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
       console.log('✅ Enhanced GPX processing complete:', gpxData);
       
       // Convert to legacy format for backward compatibility
-      const legacyWaypoints: GPXWaypoint[] = gpxData.waypoints.map((wp, index) => ({
-        id: `wpt_${index + 1}`,
-        name: wp.name,
-        description: wp.description,
-        lat: wp.lat,
-        lon: wp.lon,
-        sequenceNumber: index + 1,
-        distanceFromStart: (wp.drivingDistanceFromStart || 0) / 1000, // Convert meters to km
-        baseDrivingTime: wp.drivingTimeFromStart || 0,
-        category: (['gas_station', 'restaurant', 'coffee_shop', 'scenic_point', 'rest_area'].includes(wp.category.toLowerCase().replace(' ', '_')) ? 
-          wp.category.toLowerCase().replace(' ', '_') : 'unknown') as 'gas_station' | 'restaurant' | 'coffee_shop' | 'scenic_point' | 'rest_area' | 'unknown',
-        identifiedName: wp.name,
-        identifiedAddress: wp.name || `${wp.lat.toFixed(4)}, ${wp.lon.toFixed(4)}`,
-        confidence: wp.confidence === 'high' ? 0.9 : wp.confidence === 'medium' ? 0.7 : wp.confidence === 'low' ? 0.5 : 0.1
-      }));
+      const legacyWaypoints: GPXWaypoint[] = gpxData.waypoints.map((wp, index) => {
+        // Normalize category to match our expected format
+        let normalizedCategory: 'gas_station' | 'restaurant' | 'coffee_shop' | 'unknown' = 'unknown';
+        const categoryLower = wp.category.toLowerCase();
+        
+        if (categoryLower.includes('gas') || categoryLower.includes('fuel') || categoryLower.includes('station')) {
+          normalizedCategory = 'gas_station';
+        } else if (categoryLower.includes('restaurant') || categoryLower.includes('dining') || categoryLower.includes('steakhouse')) {
+          normalizedCategory = 'restaurant';
+        } else if (categoryLower.includes('coffee') || categoryLower.includes('cafe')) {
+          normalizedCategory = 'coffee_shop';
+        }
+        
+        return {
+          id: `wpt_${index + 1}`,
+          name: wp.name,
+          description: wp.description,
+          lat: wp.lat,
+          lon: wp.lon,
+          sequenceNumber: index + 1,
+          distanceFromStart: (wp.drivingDistanceFromStart || 0) / 1000, // Convert meters to km
+          baseDrivingTime: wp.drivingTimeFromStart || 0,
+          category: normalizedCategory,
+          identifiedName: wp.name,
+          identifiedAddress: wp.name || `${wp.lat.toFixed(4)}, ${wp.lon.toFixed(4)}`,
+          confidence: wp.confidence === 'high' ? 0.9 : wp.confidence === 'medium' ? 0.7 : wp.confidence === 'low' ? 0.5 : 0.1
+        };
+      });
+      
+      // Generate Google Maps URL from track points if available
+      const legacyGpxStats = await GPXParser.parseGPXFromUrl(gpxUrl);
       
       // Only update empty fields to avoid overwriting user input
       setFormData(prev => ({
@@ -187,17 +374,50 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
         elevation_gain: prev.elevation_gain || gpxData.elevationGain.toString(),
         start_point_name: prev.start_point_name || (gpxData.waypoints[0]?.name || 'Start'),
         end_point_name: prev.end_point_name || (gpxData.waypoints[gpxData.waypoints.length - 1]?.name || 'End'),
+        google_maps_url: prev.google_maps_url || legacyGpxStats.googleMapsUrl, // Add Google Maps URL from legacy parser
       }));
       
-      // Store identified waypoints
-      setIdentifiedWaypoints(legacyWaypoints);
+      // Calculate accurate travel times using Mapbox Matrix API
+      console.log('🚗 Calculating accurate travel times for waypoints...');
+      const waypointsWithAccurateTimes = await calculateAccurateTravelTimes(legacyWaypoints);
+      
+      // Store identified waypoints with accurate travel times
+      setIdentifiedWaypoints(waypointsWithAccurateTimes);
       setShowIdentifiedWaypoints(gpxData.waypoints.length > 0);
+      
+      // Update major points with non-unknown waypoints
+      const initialMajorPoints = waypointsWithAccurateTimes
+        .filter(w => w.category !== 'unknown')
+        .map(w => {
+          // Normalize category for major points
+          let normalizedType: 'gas_station' | 'restaurant' | 'coffee_shop' = 'gas_station';
+          if (w.category === 'restaurant') {
+            normalizedType = 'restaurant';
+          } else if (w.category === 'coffee_shop') {
+            normalizedType = 'coffee_shop';
+          }
+          
+          return {
+            id: w.id,
+            type: normalizedType,
+            name: w.identifiedName || w.name || `Waypoint ${w.sequenceNumber}`,
+            description: w.description || null,
+            lat: w.lat,
+            lon: w.lon,
+            distanceFromStart: w.distanceFromStart || 0,
+            baseDrivingTime: w.baseDrivingTime || 0,
+            stopDuration: w.category === 'gas_station' ? 10 : 
+                         w.category === 'restaurant' ? 60 : 
+                         w.category === 'coffee_shop' ? 15 : 0
+          };
+        }) as MajorPoint[];
+      
+      setMajorPoints(initialMajorPoints);
       
       // Clear previous navigation waypoints (will be generated on demand)
       setNavigationWaypoints([]);
       setDetectedPOIs([]);
       setFallbackPOIs([]);
-      setMajorPoints([]);
       
       console.log(`🎯 Found ${gpxData.waypoints.length} waypoints in GPX file`);
       const identifiedCount = gpxData.waypoints.filter(w => w.confidence !== 'none').length;
@@ -590,8 +810,6 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
                           gas_station: '⛽',
                           restaurant: '🍽️',
                           coffee_shop: '☕',
-                          scenic_point: '🏞️',
-                          rest_area: '🛌',
                           unknown: '📍'
                         };
                         
@@ -599,31 +817,85 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
                           gas_station: 'text-red-600 bg-red-50',
                           restaurant: 'text-orange-600 bg-orange-50',
                           coffee_shop: 'text-yellow-600 bg-yellow-50',
-                          scenic_point: 'text-green-600 bg-green-50',
-                          rest_area: 'text-blue-600 bg-blue-50',
                           unknown: 'text-gray-600 bg-gray-50'
                         };
                         
                         const currentCategory = waypoint.category || 'unknown';
+                        const isEditing = editingWaypoint === waypoint.id;
                         
                         return (
                           <div key={waypoint.id} className="flex items-center justify-between p-3 bg-white rounded border">
                             <div className="flex items-center gap-3">
-                              <span className={`px-2 py-1 rounded text-sm font-medium ${categoryColors[currentCategory]}`}>
-                                {categoryIcons[currentCategory]} {currentCategory.replace('_', ' ').toUpperCase()}
+                              <span className={`px-2 py-1 rounded text-sm font-medium ${categoryColors[currentCategory as keyof typeof categoryColors]}`}>
+                                {categoryIcons[currentCategory as keyof typeof categoryIcons]} {currentCategory.replace('_', ' ').toUpperCase()}
                               </span>
-                              <div>
-                                <div className="font-medium text-gray-900">
-                                  {waypoint.identifiedName || waypoint.name || `Waypoint ${waypoint.sequenceNumber}`}
-                                </div>
-                                {waypoint.identifiedAddress && (
-                                  <div className="text-sm text-gray-600">{waypoint.identifiedAddress}</div>
+                              <div className="flex-1">
+                                {isEditing ? (
+                                  <div className="space-y-2">
+                                    <select
+                                      value={editForm.category}
+                                      onChange={(e) => setEditForm(prev => ({ ...prev, category: e.target.value }))}
+                                      className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-black"
+                                    >
+                                      <option value="gas_station">⛽ Gas Station</option>
+                                      <option value="restaurant">🍽️ Restaurant</option>
+                                      <option value="coffee_shop">☕ Coffee Shop</option>
+                                      <option value="unknown">📍 Unknown</option>
+                                    </select>
+                                    <input
+                                      type="text"
+                                      value={editForm.name}
+                                      onChange={(e) => setEditForm(prev => ({ ...prev, name: e.target.value }))}
+                                      className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-black"
+                                      placeholder="Enter waypoint name"
+                                    />
+                                  </div>
+                                ) : (
+                                  <div>
+                                    <div className="font-medium text-gray-900">
+                                      {waypoint.identifiedName || waypoint.name || `Waypoint ${waypoint.sequenceNumber}`}
+                                    </div>
+                                    {waypoint.identifiedAddress && (
+                                      <div className="text-sm text-gray-600">{waypoint.identifiedAddress}</div>
+                                    )}
+                                  </div>
                                 )}
                               </div>
                             </div>
-                            <div className="text-right text-sm text-gray-500">
-                              <div>{waypoint.distanceFromStart.toFixed(1)} km</div>
-                              <div>{Math.round(waypoint.baseDrivingTime)} min</div>
+                            <div className="flex items-center gap-2">
+                              <div className="text-right text-sm text-gray-500">
+                                <div>{waypoint.distanceFromStart.toFixed(1)} km</div>
+                                <div>{Math.round(waypoint.baseDrivingTime)} min</div>
+                              </div>
+                              {isEditing ? (
+                                <div className="flex gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveWaypoint(waypoint.id)}
+                                    className="p-1 text-green-600 hover:text-green-800 transition-colors"
+                                    title="Save changes"
+                                  >
+                                    <Check className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={handleCancelEdit}
+                                    className="p-1 text-gray-600 hover:text-gray-800 transition-colors"
+                                    title="Cancel editing"
+                                  >
+                                    <XIcon className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditWaypoint(waypoint)}
+                                  className="p-1 text-blue-600 hover:text-blue-800 transition-colors"
+                                  title="Edit waypoint"
+                                >
+                                  <Edit2 className="w-4 h-4" />
+                                </button>
+                              )}
                             </div>
                           </div>
                         );

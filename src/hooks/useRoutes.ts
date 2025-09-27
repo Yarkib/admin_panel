@@ -58,11 +58,66 @@ export const useRoutes = () => {
     }
   };
 
-  const updateRoute = async (id: string, updates: RouteUpdate) => {
+  const updateRoute = async (id: string, updates: RouteUpdate & { 
+    navigationWaypoints?: NavigationWaypoint[]; 
+    majorPoints?: MajorPoint[] 
+  }) => {
     try {
-      const { data, error } = await supabase
+      // Separate route updates from waypoint updates
+      const { navigationWaypoints, majorPoints, ...routeUpdates } = updates;
+      
+      console.log('Updating route with data:', { id, routeUpdates, navigationWaypoints, majorPoints });
+      
+      // Validate and clean route updates
+      const cleanedRouteUpdates: Partial<RouteUpdate> = { ...routeUpdates };
+      
+      // Ensure numeric fields are actually numbers
+      if ('distance' in cleanedRouteUpdates && cleanedRouteUpdates.distance !== undefined) {
+        cleanedRouteUpdates.distance = typeof cleanedRouteUpdates.distance === 'string' 
+          ? parseFloat(cleanedRouteUpdates.distance) 
+          : typeof cleanedRouteUpdates.distance === 'number' 
+          ? cleanedRouteUpdates.distance 
+          : 0;
+      }
+      if ('duration' in cleanedRouteUpdates && cleanedRouteUpdates.duration !== undefined) {
+        cleanedRouteUpdates.duration = typeof cleanedRouteUpdates.duration === 'string' 
+          ? parseInt(cleanedRouteUpdates.duration) 
+          : typeof cleanedRouteUpdates.duration === 'number' 
+          ? cleanedRouteUpdates.duration 
+          : 0;
+      }
+      if ('elevation_gain' in cleanedRouteUpdates && cleanedRouteUpdates.elevation_gain !== undefined) {
+        cleanedRouteUpdates.elevation_gain = cleanedRouteUpdates.elevation_gain 
+          ? (typeof cleanedRouteUpdates.elevation_gain === 'string' 
+            ? parseInt(cleanedRouteUpdates.elevation_gain) 
+            : typeof cleanedRouteUpdates.elevation_gain === 'number' 
+            ? cleanedRouteUpdates.elevation_gain 
+            : 0)
+          : null;
+      }
+      if ('max_elevation' in cleanedRouteUpdates && cleanedRouteUpdates.max_elevation !== undefined) {
+        cleanedRouteUpdates.max_elevation = cleanedRouteUpdates.max_elevation 
+          ? (typeof cleanedRouteUpdates.max_elevation === 'string' 
+            ? parseInt(cleanedRouteUpdates.max_elevation) 
+            : typeof cleanedRouteUpdates.max_elevation === 'number' 
+            ? cleanedRouteUpdates.max_elevation 
+            : 0)
+          : null;
+      }
+      if ('base_driving_duration' in cleanedRouteUpdates && cleanedRouteUpdates.base_driving_duration !== undefined) {
+        cleanedRouteUpdates.base_driving_duration = cleanedRouteUpdates.base_driving_duration 
+          ? (typeof cleanedRouteUpdates.base_driving_duration === 'string' 
+            ? parseInt(cleanedRouteUpdates.base_driving_duration) 
+            : typeof cleanedRouteUpdates.base_driving_duration === 'number' 
+            ? cleanedRouteUpdates.base_driving_duration 
+            : 0)
+          : null;
+      }
+      
+      // Update the main route
+      const { data, error: routeError } = await supabase
         .from('routes')
-        .update({ ...updates, updated_at: new Date().toISOString() })
+        .update({ ...cleanedRouteUpdates, updated_at: new Date().toISOString() })
         .eq('id', id)
         .select(`
           *,
@@ -73,13 +128,136 @@ export const useRoutes = () => {
         `)
         .single();
 
-      if (error) throw error;
+      if (routeError) {
+        console.error('Route update error:', routeError);
+        throw routeError;
+      }
+
+      // Update navigation waypoints if provided
+      if (navigationWaypoints) {
+        console.log('Updating navigation waypoints for route:', id);
+        // First, delete existing waypoints for this route
+        const { error: deleteError } = await supabase
+          .from('route_navigation_waypoints')
+          .delete()
+          .eq('route_id', id);
+
+        if (deleteError) {
+          console.error('Error deleting existing navigation waypoints:', deleteError);
+          throw deleteError;
+        }
+
+        // Then insert new waypoints
+        if (navigationWaypoints.length > 0) {
+          // Validate and clean navigation waypoints
+          const cleanedWaypoints = navigationWaypoints.map(wp => ({
+            route_id: id,
+            sequence_number: typeof wp.sequenceNumber === 'string' 
+              ? parseInt(wp.sequenceNumber) 
+              : typeof wp.sequenceNumber === 'number' 
+              ? wp.sequenceNumber 
+              : 0,
+            lat: typeof wp.lat === 'string' 
+              ? parseFloat(wp.lat) 
+              : typeof wp.lat === 'number' 
+              ? wp.lat 
+              : 0,
+            lon: typeof wp.lon === 'string' 
+              ? parseFloat(wp.lon) 
+              : typeof wp.lon === 'number' 
+              ? wp.lon 
+              : 0,
+            distance_from_start: typeof wp.distanceFromStart === 'string' 
+              ? parseFloat(wp.distanceFromStart) 
+              : typeof wp.distanceFromStart === 'number' 
+              ? wp.distanceFromStart 
+              : 0,
+            base_driving_time: typeof wp.baseDrivingTime === 'string' 
+              ? parseInt(wp.baseDrivingTime) 
+              : typeof wp.baseDrivingTime === 'number' 
+              ? wp.baseDrivingTime 
+              : 0,
+            google_maps_waypoint_url: wp.googleMapsWaypointUrl || null
+          }));
+          
+          const { error: waypointsError } = await supabase
+            .from('route_navigation_waypoints')
+            .insert(cleanedWaypoints);
+
+          if (waypointsError) {
+            console.error('Navigation waypoints insertion error:', waypointsError);
+            throw waypointsError;
+          }
+        }
+      }
+
+      // Update major points if provided
+      if (majorPoints) {
+        console.log('Updating major points for route:', id);
+        // First, delete existing major points for this route
+        const { error: deleteError } = await supabase
+          .from('route_major_points')
+          .delete()
+          .eq('route_id', id);
+
+        if (deleteError) {
+          console.error('Error deleting existing major points:', deleteError);
+          throw deleteError;
+        }
+
+        // Then insert new major points
+        if (majorPoints.length > 0) {
+          // Validate and clean major points
+          const cleanedMajorPoints = majorPoints.map(mp => ({
+            route_id: id,
+            point_type: mp.type || 'unknown',
+            name: mp.name || 'Unnamed Point',
+            description: mp.description || null,
+            lat: typeof mp.lat === 'string' 
+              ? parseFloat(mp.lat) 
+              : typeof mp.lat === 'number' 
+              ? mp.lat 
+              : 0,
+            lon: typeof mp.lon === 'string' 
+              ? parseFloat(mp.lon) 
+              : typeof mp.lon === 'number' 
+              ? mp.lon 
+              : 0,
+            distance_from_start: typeof mp.distanceFromStart === 'string' 
+              ? parseFloat(mp.distanceFromStart) 
+              : typeof mp.distanceFromStart === 'number' 
+              ? mp.distanceFromStart 
+              : 0,
+            base_driving_time: typeof mp.baseDrivingTime === 'string' 
+              ? parseInt(mp.baseDrivingTime) 
+              : typeof mp.baseDrivingTime === 'number' 
+              ? mp.baseDrivingTime 
+              : 0,
+            stop_duration: typeof mp.stopDuration === 'string' 
+              ? parseInt(mp.stopDuration) 
+              : typeof mp.stopDuration === 'number' 
+              ? mp.stopDuration 
+              : 0
+          }));
+          
+          const { error: majorPointsError } = await supabase
+            .from('route_major_points')
+            .insert(cleanedMajorPoints);
+
+          if (majorPointsError) {
+            console.error('Major points insertion error:', majorPointsError);
+            throw majorPointsError;
+          }
+        }
+      }
+
       setRoutes(prev =>
         prev.map(route => route.id === id ? data : route)
       );
       return { data, error: null };
     } catch (err) {
       const error = err instanceof Error ? err.message : 'An error occurred';
+      console.error('Update route error:', err);
       return { data: null, error };
     }
   };
@@ -162,75 +340,127 @@ export const useRoutes = () => {
   }) => {
     try {
       // 1. Create the main route
+      const routeInsertData = {
+        name: routeData.name,
+        description: routeData.description,
+        distance: typeof routeData.distance === 'string' ? parseFloat(routeData.distance) : routeData.distance,
+        duration: typeof routeData.duration === 'string' ? parseInt(routeData.duration) : routeData.duration,
+        difficulty: routeData.difficulty,
+        elevation_gain: routeData.elevation_gain ? (typeof routeData.elevation_gain === 'string' ? parseInt(routeData.elevation_gain) : routeData.elevation_gain) : null,
+        max_elevation: routeData.max_elevation ? (typeof routeData.max_elevation === 'string' ? parseInt(routeData.max_elevation) : routeData.max_elevation) : null,
+        start_point_name: routeData.start_point_name,
+        end_point_name: routeData.end_point_name,
+        elevation_profile: routeData.elevation_profile,
+        base_driving_duration: routeData.base_driving_duration ? (typeof routeData.base_driving_duration === 'string' ? parseInt(routeData.base_driving_duration) : routeData.base_driving_duration) : (typeof routeData.duration === 'string' ? parseInt(routeData.duration) : routeData.duration),
+        category_id: routeData.category_id,
+        tags: routeData.tags,
+        images: routeData.images,
+        gpx_file_url: routeData.gpx_file_url,
+        google_maps_url: routeData.google_maps_url
+      };
+      
       const { data: route, error: routeError } = await supabase
         .from('routes')
-        .insert({
-          name: routeData.name,
-          description: routeData.description,
-          distance: routeData.distance,
-          duration: routeData.duration,
-          difficulty: routeData.difficulty,
-          elevation_gain: routeData.elevation_gain,
-          max_elevation: routeData.max_elevation,
-          start_point_name: routeData.start_point_name,
-          end_point_name: routeData.end_point_name,
-          elevation_profile: routeData.elevation_profile,
-          base_driving_duration: routeData.base_driving_duration || routeData.duration,
-          category_id: routeData.category_id,
-          tags: routeData.tags,
-          images: routeData.images,
-          gpx_file_url: routeData.gpx_file_url,
-          google_maps_url: routeData.google_maps_url
-        })
+        .insert(routeInsertData)
         .select()
         .single();
 
-      if (routeError) throw routeError;
+      if (routeError) {
+        console.error('Route creation error:', routeError);
+        throw routeError;
+      }
 
       // 2. Insert navigation waypoints
       if (routeData.navigationWaypoints && routeData.navigationWaypoints.length > 0) {
+        const cleanedWaypoints = routeData.navigationWaypoints.map(wp => ({
+          route_id: route.id,
+          sequence_number: typeof wp.sequenceNumber === 'string' 
+            ? parseInt(wp.sequenceNumber) 
+            : typeof wp.sequenceNumber === 'number' 
+            ? wp.sequenceNumber 
+            : 0,
+          lat: typeof wp.lat === 'string' 
+            ? parseFloat(wp.lat) 
+            : typeof wp.lat === 'number' 
+            ? wp.lat 
+            : 0,
+          lon: typeof wp.lon === 'string' 
+            ? parseFloat(wp.lon) 
+            : typeof wp.lon === 'number' 
+            ? wp.lon 
+            : 0,
+          distance_from_start: typeof wp.distanceFromStart === 'string' 
+            ? parseFloat(wp.distanceFromStart) 
+            : typeof wp.distanceFromStart === 'number' 
+            ? wp.distanceFromStart 
+            : 0,
+          base_driving_time: typeof wp.baseDrivingTime === 'string' 
+            ? parseInt(wp.baseDrivingTime) 
+            : typeof wp.baseDrivingTime === 'number' 
+            ? wp.baseDrivingTime 
+            : 0,
+          google_maps_waypoint_url: wp.googleMapsWaypointUrl || null
+        }));
+
         const { error: waypointsError } = await supabase
           .from('route_navigation_waypoints')
-          .insert(
-            routeData.navigationWaypoints.map((wp: NavigationWaypoint) => ({
-              route_id: route.id,
-              sequence_number: wp.sequenceNumber,
-              lat: wp.lat,
-              lon: wp.lon,
-              distance_from_start: wp.distanceFromStart,
-              base_driving_time: wp.baseDrivingTime,
-              google_maps_waypoint_url: wp.googleMapsWaypointUrl
-            }))
-          );
+          .insert(cleanedWaypoints);
 
-        if (waypointsError) throw waypointsError;
+        if (waypointsError) {
+          console.error('Navigation waypoints insertion error:', waypointsError);
+          throw waypointsError;
+        }
       }
 
       // 3. Insert major points
       if (routeData.majorPoints && routeData.majorPoints.length > 0) {
+        const cleanedMajorPoints = routeData.majorPoints.map(mp => ({
+          route_id: route.id,
+          point_type: mp.type || 'unknown',
+          name: mp.name || 'Unnamed Point',
+          description: mp.description || null,
+          lat: typeof mp.lat === 'string' 
+            ? parseFloat(mp.lat) 
+            : typeof mp.lat === 'number' 
+            ? mp.lat 
+            : 0,
+          lon: typeof mp.lon === 'string' 
+            ? parseFloat(mp.lon) 
+            : typeof mp.lon === 'number' 
+            ? mp.lon 
+            : 0,
+          distance_from_start: typeof mp.distanceFromStart === 'string' 
+            ? parseFloat(mp.distanceFromStart) 
+            : typeof mp.distanceFromStart === 'number' 
+            ? mp.distanceFromStart 
+            : 0,
+          base_driving_time: typeof mp.baseDrivingTime === 'string' 
+            ? parseInt(mp.baseDrivingTime) 
+            : typeof mp.baseDrivingTime === 'number' 
+            ? mp.baseDrivingTime 
+            : 0,
+          stop_duration: typeof mp.stopDuration === 'string' 
+            ? parseInt(mp.stopDuration) 
+            : typeof mp.stopDuration === 'number' 
+            ? mp.stopDuration 
+            : 0
+        }));
+
         const { error: majorPointsError } = await supabase
           .from('route_major_points')
-          .insert(
-            routeData.majorPoints.map((mp: MajorPoint) => ({
-              route_id: route.id,
-              point_type: mp.type,
-              name: mp.name,
-              description: mp.description,
-              lat: mp.lat,
-              lon: mp.lon,
-              distance_from_start: mp.distanceFromStart,
-              base_driving_time: mp.baseDrivingTime,
-              stop_duration: mp.stopDuration
-            }))
-          );
+          .insert(cleanedMajorPoints);
 
-        if (majorPointsError) throw majorPointsError;
+        if (majorPointsError) {
+          console.error('Major points insertion error:', majorPointsError);
+          throw majorPointsError;
+        }
       }
 
       await fetchRoutes(); // Refresh the routes list
       return { data: route, error: null };
     } catch (err) {
       const error = err instanceof Error ? err.message : 'An error occurred';
+      console.error('Create route with waypoints error:', err);
       return { data: null, error };
     }
   };

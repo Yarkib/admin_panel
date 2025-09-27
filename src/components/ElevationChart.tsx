@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -42,6 +42,59 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Memoized calculations to prevent unnecessary re-renders
+  const sampledData = useMemo(() => {
+    if (elevationData.length === 0) return [];
+    
+    // Sample data points for better chart performance (max 100 points)
+    const maxPoints = 100;
+    let sampled = elevationData;
+    
+    if (elevationData.length > maxPoints) {
+      const sampleRate = Math.ceil(elevationData.length / maxPoints);
+      sampled = elevationData.filter((_, index) => index % sampleRate === 0);
+      
+      // Always include the last point
+      if (sampled[sampled.length - 1] !== elevationData[elevationData.length - 1]) {
+        sampled.push(elevationData[elevationData.length - 1]);
+      }
+    }
+    
+    return sampled;
+  }, [elevationData]);
+
+  const chartStats = useMemo(() => {
+    if (elevationData.length === 0) {
+      return {
+        minElevation: 0,
+        maxElevation: 0,
+        totalDistance: 0,
+        elevationGain: 0
+      };
+    }
+    
+    return {
+      minElevation: Math.min(...elevationData.map(p => p.elevation)),
+      maxElevation: Math.max(...elevationData.map(p => p.elevation)),
+      totalDistance: elevationData[elevationData.length - 1]?.distance || 0,
+      elevationGain: elevationData.reduce((gain, point, index) => {
+        if (index === 0) return 0;
+        const diff = point.elevation - elevationData[index - 1].elevation;
+        return gain + (diff > 0 ? diff : 0);
+      }, 0),
+    };
+  }, [elevationData]);
+
+  // Log stats only when they change - reduced logging for performance
+  useEffect(() => {
+    if (elevationData.length > 0) {
+      // Commented out excessive logging for performance
+      // console.log(`📊 Chart: Displaying ${sampledData.length} points out of ${elevationData.length} total`);
+      // console.log('📊 Sample elevations:', sampledData.slice(0, 5).map(p => p.elevation));
+      // console.log('📊 Chart stats:', chartStats);
+    }
+  }, [sampledData.length, elevationData.length, chartStats]);
+
   const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
     const R = 6371; // Earth's radius in kilometers
     const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -55,14 +108,16 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
 
   const parseGPXFile = async (url: string): Promise<ElevationPoint[]> => {
     try {
-      console.log('🔍 Fetching GPX file from:', url);
+      // Commented out excessive logging for performance
+      // console.log('🔍 Fetching GPX file from:', url);
       const response = await fetch(url);
       if (!response.ok) {
         throw new Error(`Failed to fetch GPX file: ${response.status} ${response.statusText}`);
       }
       
       const gpxText = await response.text();
-      console.log('📄 GPX file size:', gpxText.length, 'characters');
+      // Commented out excessive logging for performance
+      // console.log('📄 GPX file size:', gpxText.length, 'characters');
       
       const parser = new DOMParser();
       const gpxDoc = parser.parseFromString(gpxText, 'application/xml');
@@ -70,7 +125,7 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
       // Check for parsing errors
       const parserError = gpxDoc.querySelector('parsererror');
       if (parserError) {
-        console.error('❌ XML parsing error:', parserError.textContent);
+        // console.error('❌ XML parsing error:', parserError.textContent);
         throw new Error('Invalid GPX file format');
       }
       
@@ -83,7 +138,8 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
         trackPoints = gpxDoc.querySelectorAll('rtept'); // Try route points
       }
       
-      console.log('📍 Found', trackPoints.length, 'track points');
+      // Commented out excessive logging for performance
+      // console.log('📍 Found', trackPoints.length, 'track points');
       
       if (trackPoints.length === 0) {
         throw new Error('No track points found in GPX file');
@@ -100,7 +156,8 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
         const lonStr = point.getAttribute('lon');
         
         if (!latStr || !lonStr) {
-          console.warn(`⚠️ Point ${index}: missing lat/lon attributes`);
+          // Commented out excessive logging for performance
+          // console.warn(`⚠️ Point ${index}: missing lat/lon attributes`);
           return;
         }
 
@@ -108,7 +165,8 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
         const lon = parseFloat(lonStr);
         
         if (isNaN(lat) || isNaN(lon)) {
-          console.warn(`⚠️ Point ${index}: invalid lat/lon values - lat: ${latStr}, lon: ${lonStr}`);
+          // Commented out excessive logging for performance
+          // console.warn(`⚠️ Point ${index}: invalid lat/lon values - lat: ${latStr}, lon: ${lonStr}`);
           return;
         }
 
@@ -152,7 +210,8 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
         lastLat = lat;
         lastLon = lon;
 
-        // Log first few points for debugging
+        // Log first few points for debugging - commented out for performance
+        /*
         if (index < 5) {
           console.log(`📊 Point ${index}:`, {
             lat: lat.toFixed(6),
@@ -161,20 +220,23 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
             distance: totalDistance.toFixed(3)
           });
         }
+        */
       });
 
-      console.log(`✅ Parsed ${points.length} points with ${validElevationCount} valid elevations`);
+      // Commented out excessive logging for performance
+      // console.log(`✅ Parsed ${points.length} points with ${validElevationCount} valid elevations`);
       
       if (validElevationCount === 0) {
-        console.warn('⚠️ No valid elevation data found in GPX file');
+        // console.warn('⚠️ No valid elevation data found in GPX file');
         // Create synthetic elevation data for testing
         points.forEach((point, index) => {
           point.elevation = 100 + Math.sin(index / 10) * 50; // Synthetic wave pattern
         });
-        console.log('🔧 Generated synthetic elevation data for visualization');
+        // console.log('🔧 Generated synthetic elevation data for visualization');
       }
 
-      // Log elevation statistics
+      // Log elevation statistics - commented out for performance
+      /*
       const elevations = points.map(p => p.elevation);
       const minElev = Math.min(...elevations);
       const maxElev = Math.max(...elevations);
@@ -186,10 +248,11 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
         avg: avgElev.toFixed(1),
         range: (maxElev - minElev).toFixed(1)
       });
+      */
       
       return points;
     } catch (error) {
-      console.error('❌ GPX parsing error:', error);
+      // console.error('❌ GPX parsing error:', error);
       throw new Error(`Failed to parse GPX file: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   };
@@ -208,7 +271,7 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
         const points = await parseGPXFile(gpxFileUrl);
         setElevationData(points);
       } catch (err) {
-        console.error('Error loading elevation data:', err);
+        // console.error('Error loading elevation data:', err);
         setError(err instanceof Error ? err.message : 'Failed to load elevation data');
       } finally {
         setLoading(false);
@@ -256,23 +319,6 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
       </div>
     );
   }
-
-  // Sample data points for better chart performance (max 100 points)
-  const maxPoints = 100;
-  let sampledData = elevationData;
-  
-  if (elevationData.length > maxPoints) {
-    const sampleRate = Math.ceil(elevationData.length / maxPoints);
-    sampledData = elevationData.filter((_, index) => index % sampleRate === 0);
-    
-    // Always include the last point
-    if (sampledData[sampledData.length - 1] !== elevationData[elevationData.length - 1]) {
-      sampledData.push(elevationData[elevationData.length - 1]);
-    }
-  }
-
-  console.log(`📊 Chart: Displaying ${sampledData.length} points out of ${elevationData.length} total`);
-  console.log('📊 Sample elevations:', sampledData.slice(0, 5).map(p => p.elevation));
 
   const chartData = {
     labels: sampledData.map(point => point.distance.toFixed(2)),
@@ -381,26 +427,13 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
     },
   };
 
-  const stats = {
-    minElevation: Math.min(...elevationData.map(p => p.elevation)),
-    maxElevation: Math.max(...elevationData.map(p => p.elevation)),
-    totalDistance: elevationData[elevationData.length - 1]?.distance || 0,
-    elevationGain: elevationData.reduce((gain, point, index) => {
-      if (index === 0) return 0;
-      const diff = point.elevation - elevationData[index - 1].elevation;
-      return gain + (diff > 0 ? diff : 0);
-    }, 0),
-  };
-
-  console.log('📊 Chart stats:', stats);
-
   return (
     <div className={`bg-white rounded-lg border border-gray-200 ${className}`}>
       <div className="p-6">
         {/* Debug Info */}
         <div className="mb-4 p-3 bg-gray-50 rounded text-xs text-gray-600">
           <div>Points: {elevationData.length} | Sampled: {sampledData.length}</div>
-          <div>Elevation range: {stats.minElevation.toFixed(1)}m - {stats.maxElevation.toFixed(1)}m</div>
+          <div>Elevation range: {chartStats.minElevation.toFixed(1)}m - {chartStats.maxElevation.toFixed(1)}m</div>
           <div>First 3 elevations: {sampledData.slice(0, 3).map(p => p.elevation.toFixed(1)).join(', ')}</div>
         </div>
         
@@ -410,19 +443,19 @@ export const ElevationChart: React.FC<ElevationChartProps> = ({ gpxFileUrl, clas
         
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div className="text-center">
-            <div className="font-semibold text-gray-900">{stats.totalDistance.toFixed(2)} km</div>
+            <div className="font-semibold text-gray-900">{chartStats.totalDistance.toFixed(2)} km</div>
             <div className="text-gray-500">Total Distance</div>
           </div>
           <div className="text-center">
-            <div className="font-semibold text-gray-900">{stats.elevationGain.toFixed(0)} m</div>
+            <div className="font-semibold text-gray-900">{chartStats.elevationGain.toFixed(0)} m</div>
             <div className="text-gray-500">Elevation Gain</div>
           </div>
           <div className="text-center">
-            <div className="font-semibold text-gray-900">{stats.maxElevation.toFixed(0)} m</div>
+            <div className="font-semibold text-gray-900">{chartStats.maxElevation.toFixed(0)} m</div>
             <div className="text-gray-500">Max Elevation</div>
           </div>
           <div className="text-center">
-            <div className="font-semibold text-gray-900">{stats.minElevation.toFixed(0)} m</div>
+            <div className="font-semibold text-gray-900">{chartStats.minElevation.toFixed(0)} m</div>
             <div className="text-gray-500">Min Elevation</div>
           </div>
         </div>
