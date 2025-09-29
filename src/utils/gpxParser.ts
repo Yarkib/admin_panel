@@ -1228,4 +1228,72 @@ export class GPXParser {
     
     return url;
   }
+
+  /**
+   * Generate a comprehensive Google Maps URL that includes all major points as stops along a route
+   * @param points Array of GPX points representing the route
+   * @param majorPoints Array of major points (stops) to include in the route
+   * @returns Google Maps URL with all major points as waypoints
+   */
+  static generateComprehensiveGoogleMapsUrl(points: GPXPoint[], majorPoints: MajorPoint[]): string {
+    if (points.length === 0) {
+      return '';
+    }
+
+    const startPoint = points[0];
+    const endPoint = points[points.length - 1];
+
+    // Build Google Maps URL with all major points as waypoints
+    const baseUrl = 'https://www.google.com/maps/dir/';
+    const origin = `${startPoint.lat.toFixed(6)},${startPoint.lon.toFixed(6)}`;
+    const destination = `${endPoint.lat.toFixed(6)},${endPoint.lon.toFixed(6)}`;
+    
+    // Sort major points by distance from start to ensure correct order
+    const sortedMajorPoints = [...majorPoints].sort((a, b) => a.distanceFromStart - b.distanceFromStart);
+    
+    // Create waypoints from major points
+    let waypoints = sortedMajorPoints.map(point => 
+      `${point.lat.toFixed(6)},${point.lon.toFixed(6)}`
+    );
+    
+    // Google Maps has a URL length limit of approximately 8192 characters
+    // If we have too many waypoints, we need to reduce them
+    let url = `${baseUrl}${origin}`;
+    
+    // Add waypoints, but be mindful of URL length limits
+    if (waypoints.length > 0) {
+      // First try with all waypoints
+      const testUrl = `${url}/${waypoints.join('/')}/${destination}/@${startPoint.lat.toFixed(6)},${startPoint.lon.toFixed(6)},13z/data=!3m1!4b1!4m2!4m1!3e0`;
+      
+      // If the URL is too long, reduce the number of waypoints
+      if (testUrl.length > 8000) { // Leave some buffer
+        // Reduce waypoints to fit within limits
+        const maxWaypoints = Math.floor((8000 - url.length - destination.length - 100) / 25); // Rough estimate
+        if (maxWaypoints > 0 && sortedMajorPoints.length > maxWaypoints) {
+          // Sample the waypoints evenly
+          const step = Math.ceil(sortedMajorPoints.length / maxWaypoints);
+          waypoints = [];
+          for (let i = 0; i < sortedMajorPoints.length; i += step) {
+            const point = sortedMajorPoints[i];
+            waypoints.push(`${point.lat.toFixed(6)},${point.lon.toFixed(6)}`);
+          }
+        }
+      }
+      
+      url += `/${waypoints.join('/')}`;
+    }
+    
+    url += `/${destination}`;
+    
+    // Add parameters for driving directions and appropriate zoom
+    url += `/@${startPoint.lat.toFixed(6)},${startPoint.lon.toFixed(6)},13z/data=!3m1!4b1!4m2!4m1!3e0`;
+    
+    // Final check - if still too long, return a simplified version
+    if (url.length > 8192) {
+      // Return a basic route without waypoints if URL is too long
+      return `${baseUrl}${origin}/${destination}/@${startPoint.lat.toFixed(6)},${startPoint.lon.toFixed(6)},13z/data=!3m1!4b1!4m2!4m1!3e0`;
+    }
+    
+    return url;
+  }
 }

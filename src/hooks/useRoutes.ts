@@ -469,6 +469,34 @@ export const useRoutes = () => {
     fetchRoutes();
   }, []);
 
+  // Add the missing fetchRouteWaypoints function
+  const fetchRouteWaypoints = async (routeId: string) => {
+    try {
+      // Fetch navigation waypoints
+      const { data: navigationWaypoints, error: navError } = await supabase
+        .from('route_navigation_waypoints')
+        .select('*')
+        .eq('route_id', routeId)
+        .order('sequence_number', { ascending: true });
+
+      if (navError) throw navError;
+
+      // Fetch major points
+      const { data: majorPoints, error: majorError } = await supabase
+        .from('route_major_points')
+        .select('*')
+        .eq('route_id', routeId)
+        .order('distance_from_start', { ascending: true });
+
+      if (majorError) throw majorError;
+
+      return { navigationWaypoints: navigationWaypoints || [], majorPoints: majorPoints || [] };
+    } catch (err) {
+      console.error('Error fetching route waypoints:', err);
+      throw err;
+    }
+  };
+
   return {
     routes,
     loading,
@@ -479,6 +507,7 @@ export const useRoutes = () => {
     deleteRoute,
     uploadRouteImage,
     uploadGpxFile,
-    createRouteWithWaypoints
+    createRouteWithWaypoints,
+    fetchRouteWaypoints // Add this to the return object
   };
 };

@@ -77,7 +77,7 @@ interface POIMarkerData {
   category: string;
   lat: number;
   lon: number;
-  type: 'navigation' | 'major' | 'detected' | 'fallback';
+  type: 'navigation' | 'major' | 'detected' | 'fallback' | 'unknown';
   color: string;
   icon: string;
 }
@@ -111,9 +111,12 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
 
   // Get category color
   const getCategoryColor = (category: string, type: string): string => {
-    if (type === 'navigation') return '#2563eb'; // Blue for navigation waypoints
+    // Special colors for waypoint types
+    if (type === 'navigation') return '#3b82f6'; // Blue for navigation waypoints
     if (type === 'fallback') return '#f59e0b'; // Amber for fallback POIs
+    if (type === 'unknown') return '#94a3b8'; // Slate for unknown waypoints
     
+    // Colors for major points (stops)
     switch (category.toLowerCase()) {
       case 'gas_station': return '#ef4444'; // Red
       case 'restaurant': return '#10b981'; // Green  
@@ -131,14 +134,15 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
 
     // Identified waypoints from GPX (new workflow)
     identifiedWaypoints.forEach(waypoint => {
+      const waypointType = waypoint.category === 'unknown' ? 'unknown' : 'major';
       markers.push({
         id: waypoint.id,
         name: waypoint.identifiedName || waypoint.name || `Waypoint ${waypoint.sequenceNumber}`,
         category: waypoint.category || 'unknown',
         lat: waypoint.lat,
         lon: waypoint.lon,
-        type: 'major',
-        color: getCategoryColor(waypoint.category || 'unknown', 'major'),
+        type: waypointType as 'navigation' | 'major' | 'detected' | 'fallback' | 'unknown',
+        color: getCategoryColor(waypoint.category || 'unknown', waypointType),
         icon: getCategoryIcon(waypoint.category || 'unknown')
       });
     });
@@ -157,7 +161,7 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
       });
     });
 
-    // Major points
+    // Major points (stops)
     majorPoints.forEach(point => {
       markers.push({
         id: point.id || `major_${Date.now()}_${Math.random()}`,
@@ -165,7 +169,7 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
         category: point.type,
         lat: point.lat,
         lon: point.lon,
-        type: 'major',
+        type: 'major', // These are stops
         color: getCategoryColor(point.type, 'major'),
         icon: getCategoryIcon(point.type)
       });
@@ -328,25 +332,46 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
       });
     }
 
-    // Add markers
+    // Add markers with different styles for stops vs waypoints
     markers.forEach(markerData => {
       // Create custom marker element
       const el = document.createElement('div');
       el.className = 'mapbox-marker';
-      el.style.cssText = `
-        width: 32px;
-        height: 32px;
-        background-color: ${markerData.color};
-        border: 2px solid white;
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 16px;
-        cursor: pointer;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.3);
-        transition: transform 0.2s;
-      `;
+      
+      // Different styling for stops vs waypoints
+      if (markerData.type === 'major') {
+        // Stops - square shape with border
+        el.style.cssText = `
+          width: 36px;
+          height: 36px;
+          background-color: ${markerData.color};
+          border: 3px solid white;
+          border-radius: 8px; /* Square with rounded corners for stops */
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 18px;
+          cursor: pointer;
+          box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+          transition: transform 0.2s;
+        `;
+      } else {
+        // Waypoints - circle shape
+        el.style.cssText = `
+          width: 32px;
+          height: 32px;
+          background-color: ${markerData.color};
+          border: 2px solid white;
+          border-radius: 50%; /* Circle for waypoints */
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 16px;
+          cursor: pointer;
+          box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+          transition: transform 0.2s;
+        `;
+      }
       
       el.innerHTML = markerData.icon;
       el.title = `${markerData.name} (${markerData.category.replace('_', ' ')})`;
@@ -359,7 +384,7 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
         el.style.transform = 'scale(1)';
       });
 
-      // Create popup
+      // Create popup with type information
       const popup = new window.mapboxgl.Popup({
         offset: 25,
         closeButton: true,
@@ -369,7 +394,9 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
           <div class="font-semibold text-sm">${markerData.icon} ${markerData.name}</div>
           <div class="text-xs text-gray-600 mt-1">
             ${markerData.category.replace('_', ' ')}
-            ${markerData.type === 'navigation' ? '(Navigation)' : 
+            ${markerData.type === 'navigation' ? '(Navigation Waypoint)' : 
+              markerData.type === 'major' ? '(Stop)' : 
+              markerData.type === 'unknown' ? '(Unknown Waypoint)' :
               markerData.type === 'detected' ? '(Auto-detected)' : 
               markerData.type === 'fallback' ? '(Strategic)' : '(User-added)'}
           </div>
@@ -463,35 +490,39 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
         <div className="text-sm font-medium text-gray-700 mb-2">Map Legend:</div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
           <div className="flex items-center space-x-1">
-            <div className="w-4 h-4 bg-blue-600 rounded-full border border-white"></div>
-            <span>🧭 Navigation</span>
+            <div className="w-4 h-4 bg-blue-500 rounded-full border border-white"></div>
+            <span>🧭 Navigation Waypoints</span>
           </div>
           <div className="flex items-center space-x-1">
-            <div className="w-4 h-4 bg-red-500 rounded-full border border-white"></div>
-            <span>⛽ Gas Stations</span>
+            <div className="w-4 h-4 bg-slate-400 rounded-full border border-white"></div>
+            <span>📍 Unknown Waypoints</span>
           </div>
           <div className="flex items-center space-x-1">
-            <div className="w-4 h-4 bg-green-500 rounded-full border border-white"></div>
-            <span>🍽️ Restaurants</span>
+            <div className="w-4 h-4 bg-red-500 rounded border border-white"></div>
+            <span>⛽ Gas Stations (Stops)</span>
           </div>
           <div className="flex items-center space-x-1">
-            <div className="w-4 h-4 bg-purple-500 rounded-full border border-white"></div>
-            <span>☕ Coffee Shops</span>
+            <div className="w-4 h-4 bg-green-500 rounded border border-white"></div>
+            <span>🍽️ Restaurants (Stops)</span>
           </div>
           <div className="flex items-center space-x-1">
-            <div className="w-4 h-4 bg-orange-500 rounded-full border border-white"></div>
-            <span>🏨 Rest Areas</span>
+            <div className="w-4 h-4 bg-purple-500 rounded border border-white"></div>
+            <span>☕ Coffee Shops (Stops)</span>
           </div>
           <div className="flex items-center space-x-1">
-            <div className="w-4 h-4 bg-cyan-500 rounded-full border border-white"></div>
-            <span>🏔️ Scenic Points</span>
+            <div className="w-4 h-4 bg-orange-500 rounded border border-white"></div>
+            <span>🏨 Rest Areas (Stops)</span>
+          </div>
+          <div className="flex items-center space-x-1">
+            <div className="w-4 h-4 bg-cyan-500 rounded border border-white"></div>
+            <span>🏔️ Scenic Points (Stops)</span>
           </div>
           <div className="flex items-center space-x-1">
             <div className="w-4 h-4 bg-amber-500 rounded-full border border-white"></div>
             <span>🎯 Strategic POIs</span>
           </div>
-          <div className="flex items-center space-x-1">
-            <div className="w-4 h-4 bg-blue-600 rounded-full border border-white opacity-60"></div>
+          <div className="flex items-center space-x-1 col-span-2">
+            <div className="w-6 h-1 bg-blue-600 rounded"></div>
             <span>— Route Path</span>
           </div>
         </div>

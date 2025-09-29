@@ -55,8 +55,52 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
   const [editForm, setEditForm] = useState({ category: '', name: '' });
   const [error, setError] = useState('');
   
-  const { updateRoute, uploadRouteImage, uploadGpxFile, createRouteWithWaypoints } = useRoutes();
+  const { updateRoute, uploadRouteImage, uploadGpxFile, createRouteWithWaypoints, fetchRouteWaypoints } = useRoutes();
   const { categories } = useCategories();
+
+  // Generate Google Maps URL directly from major points coordinates
+  const generateGoogleMapsUrlFromMajorPoints = (points: MajorPoint[]): string => {
+    if (points.length === 0) {
+      return '';
+    }
+
+    // Sort major points by distance from start to ensure correct order
+    const sortedPoints = [...points].sort((a, b) => a.distanceFromStart - b.distanceFromStart);
+    
+    // Build Google Maps URL with all major points as waypoints
+    const baseUrl = 'https://www.google.com/maps/dir/';
+    const origin = `${sortedPoints[0].lat.toFixed(6)},${sortedPoints[0].lon.toFixed(6)}`;
+    const destination = `${sortedPoints[sortedPoints.length - 1].lat.toFixed(6)},${sortedPoints[sortedPoints.length - 1].lon.toFixed(6)}`;
+    
+    // Create waypoints from all major points (excluding origin and destination if they're the same)
+    let waypoints: string[] = [];
+    if (sortedPoints.length > 1) {
+      // If we have multiple points, use all as waypoints except the first and last
+      if (sortedPoints.length === 2) {
+        // Only two points - no waypoints needed
+        waypoints = [];
+      } else {
+        // Use all points except the last as waypoints
+        waypoints = sortedPoints.slice(0, -1).map(point => 
+          `${point.lat.toFixed(6)},${point.lon.toFixed(6)}`
+        );
+      }
+    }
+    
+    let url = `${baseUrl}${origin}`;
+    
+    // Add waypoints if we have any
+    if (waypoints.length > 0) {
+      url += `/${waypoints.join('/')}`;
+    }
+    
+    url += `/${destination}`;
+    
+    // Add parameters for driving directions and appropriate zoom
+    url += `/@${sortedPoints[0].lat.toFixed(6)},${sortedPoints[0].lon.toFixed(6)},13z/data=!3m1!4b1!4m2!4m1!3e0`;
+    
+    return url;
+  };
 
   useEffect(() => {
     if (route) {
@@ -76,6 +120,61 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
         gpx_file_url: route.gpx_file_url || '',
         google_maps_url: route.google_maps_url || '',
       });
+      
+      // Fetch waypoints for the route
+      const loadWaypoints = async () => {
+        try {
+          console.log('Loading waypoints for route:', route.id);
+          const { navigationWaypoints, majorPoints } = await fetchRouteWaypoints(route.id);
+          console.log('Loaded waypoints:', { navigationWaypoints, majorPoints });
+          
+          // Convert navigation waypoints to the expected format
+          const convertedNavWaypoints: NavigationWaypoint[] = navigationWaypoints.map(wp => ({
+            sequenceNumber: wp.sequence_number,
+            lat: wp.lat,
+            lon: wp.lon,
+            distanceFromStart: wp.distance_from_start,
+            baseDrivingTime: wp.base_driving_time,
+            googleMapsWaypointUrl: wp.google_maps_waypoint_url || ''
+          }));
+          
+          // Convert major points to the expected format
+          const convertedMajorPoints: MajorPoint[] = majorPoints.map(mp => ({
+            id: mp.id,
+            type: mp.point_type as 'gas_station' | 'restaurant' | 'coffee_shop' | 'scenic_point' | 'rest_area' | 'custom',
+            name: mp.name,
+            description: mp.description || undefined,
+            lat: mp.lat,
+            lon: mp.lon,
+            distanceFromStart: mp.distance_from_start,
+            baseDrivingTime: mp.base_driving_time,
+            stopDuration: mp.stop_duration
+          }));
+          
+          console.log('Converted waypoints:', { convertedNavWaypoints, convertedMajorPoints });
+          setNavigationWaypoints(convertedNavWaypoints);
+          setMajorPoints(convertedMajorPoints);
+          
+          // Auto-generate Google Maps URL from major points
+          if (convertedMajorPoints.length > 0) {
+            const generatedUrl = generateGoogleMapsUrlFromMajorPoints(convertedMajorPoints);
+            setFormData(prev => ({
+              ...prev,
+              google_maps_url: generatedUrl
+            }));
+          }
+          
+          // Show the waypoints section if we have any waypoints
+          if (convertedNavWaypoints.length > 0 || convertedMajorPoints.length > 0) {
+            setShowIdentifiedWaypoints(true);
+          }
+        } catch (error) {
+          console.error('Error loading waypoints:', error);
+          // Don't show an error to the user, just continue with empty waypoints
+        }
+      };
+      
+      loadWaypoints();
     }
   }, [route]);
 
@@ -113,15 +212,41 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
 
     console.log('Submitting route data:', routeData);
 
+    // Convert identifiedWaypoints to navigation waypoints if needed
+    let finalNavigationWaypoints = navigationWaypoints;
+    if ((!navigationWaypoints || navigationWaypoints.length === 0) && identifiedWaypoints.length > 0) {
+      // Convert identified waypoints to navigation waypoints format
+      const startPoint = identifiedWaypoints.length > 0 ? identifiedWaypoints[0] : null;
+      
+      finalNavigationWaypoints = identifiedWaypoints.map((waypoint, index) => {
+        // Generate proper Google Maps URL if we have a start point
+        let googleMapsWaypointUrl = '';
+        if (startPoint) {
+          const origin = `${startPoint.lat.toFixed(6)},${startPoint.lon.toFixed(6)}`;
+          const destination = `${waypoint.lat.toFixed(6)},${waypoint.lon.toFixed(6)}`;
+          googleMapsWaypointUrl = `https://www.google.com/maps/dir/${origin}/${destination}/@${startPoint.lat.toFixed(6)},${startPoint.lon.toFixed(6)},13z/data=!3m1!4b1!4m2!4m1!3e2`;
+        }
+        
+        return {
+          sequenceNumber: index + 1,
+          lat: waypoint.lat,
+          lon: waypoint.lon,
+          distanceFromStart: waypoint.distanceFromStart || 0,
+          baseDrivingTime: waypoint.baseDrivingTime || 0,
+          googleMapsWaypointUrl: googleMapsWaypointUrl
+        };
+      });
+    }
+
     const result = route
       ? await updateRoute(route.id, { 
           ...routeData,
-          navigationWaypoints: navigationWaypoints && navigationWaypoints.length > 0 ? navigationWaypoints : undefined,
+          navigationWaypoints: finalNavigationWaypoints && finalNavigationWaypoints.length > 0 ? finalNavigationWaypoints : undefined,
           majorPoints: majorPoints && majorPoints.length > 0 ? majorPoints : undefined
         })
       : await createRouteWithWaypoints({ 
           ...routeData,
-          navigationWaypoints: navigationWaypoints && navigationWaypoints.length > 0 ? navigationWaypoints : undefined,
+          navigationWaypoints: finalNavigationWaypoints && finalNavigationWaypoints.length > 0 ? finalNavigationWaypoints : undefined,
           majorPoints: majorPoints && majorPoints.length > 0 ? majorPoints : undefined
         });
 
@@ -225,6 +350,16 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
       }) as MajorPoint[];
     
     setMajorPoints(majorWaypoints);
+    
+    // Auto-generate Google Maps URL from updated major points
+    if (majorWaypoints.length > 0) {
+      const generatedUrl = generateGoogleMapsUrlFromMajorPoints(majorWaypoints);
+      setFormData(prev => ({
+        ...prev,
+        google_maps_url: generatedUrl
+      }));
+    }
+    
     setEditingWaypoint(null);
   };
 
@@ -413,6 +548,15 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
         }) as MajorPoint[];
       
       setMajorPoints(initialMajorPoints);
+      
+      // Auto-generate Google Maps URL from initial major points
+      if (initialMajorPoints.length > 0) {
+        const generatedUrl = generateGoogleMapsUrlFromMajorPoints(initialMajorPoints);
+        setFormData(prev => ({
+          ...prev,
+          google_maps_url: generatedUrl
+        }));
+      }
       
       // Clear previous navigation waypoints (will be generated on demand)
       setNavigationWaypoints([]);
@@ -986,6 +1130,7 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
                 <WaypointViewer
                   navigationWaypoints={navigationWaypoints}
                   majorPoints={majorPoints}
+                  gpxPoints={elevationProfile}
                 />
                 
                 {/* Detected POIs Section */}
@@ -1125,17 +1270,29 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
                   <label htmlFor="google_maps_url" className="block text-sm font-medium text-gray-700 mb-2">
                     Google Maps Link
                   </label>
-                  <input
-                    id="google_maps_url"
-                    name="google_maps_url"
-                    type="url"
-                    value={formData.google_maps_url}
-                    onChange={handleChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-black focus:border-black"
-                    placeholder="https://maps.google.com/..."
-                  />
+                  <div className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50">
+                    {formData.google_maps_url ? (
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm text-gray-700 truncate mr-2">
+                          {formData.google_maps_url}
+                        </span>
+                        <a
+                          href={formData.google_maps_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-600 hover:text-blue-800 flex items-center"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
+                      </div>
+                    ) : (
+                      <span className="text-sm text-gray-500">
+                        Google Maps link will be generated automatically from waypoints
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-gray-500 mt-1">
-                    Paste a Google Maps link for this route
+                    Automatically generated from major waypoints in your route
                   </p>
                 </div>
               </div>
