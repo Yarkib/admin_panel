@@ -151,7 +151,7 @@ export const RouteMapPreview: React.FC<RouteMapPreviewProps> = ({
     navigationWaypoints.forEach(waypoint => {
       markers.push({
         id: `nav_${waypoint.sequenceNumber}`,
-        name: `Navigation Waypoint ${waypoint.sequenceNumber}`,
+        name: waypoint.name || `Navigation Waypoint ${waypoint.sequenceNumber}`,
         category: 'navigation',
         lat: waypoint.lat,
         lon: waypoint.lon,
