@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useRoutes } from '../../hooks/useRoutes';
 import { useCategories } from '../../hooks/useCategories';
 import { ElevationChart } from '../ElevationChart';
 import { WaypointViewer } from './WaypointViewer';
 import { RouteMapPreview } from './RouteMapPreview';
 import { parseGPXWithIdentifiedWaypoints, ParsedGPXData, GPXParser, NavigationWaypoint, MajorPoint, DetectedPOI, GPXWaypoint } from '../../utils/gpxParser';
-import { saveManualCorrection } from '../../services/mapboxGeocodeService';
 import { MapboxMatrixService, MatrixCoordinate } from '../../services/mapboxMatrixService';
 import { FallbackPOI } from '../../services/fallbackPOIService';
 import { X, Upload, Trash2, FileText, ExternalLink, TrendingUp, Edit2, Check, X as XIcon } from 'lucide-react';
@@ -58,30 +57,19 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
   const { updateRoute, uploadRouteImage, uploadGpxFile, createRouteWithWaypoints, fetchRouteWaypoints } = useRoutes();
   const { categories } = useCategories();
 
-  // Generate Google Maps URL directly from major points coordinates
-  const generateGoogleMapsUrlFromMajorPoints = (points: MajorPoint[]): string => {
-    if (points.length === 0) {
-      return '';
-    }
-
-    // Sort major points by distance from start to ensure correct order
-    const sortedPoints = [...points].sort((a, b) => a.distanceFromStart - b.distanceFromStart);
-    
-    // Build Google Maps URL with all major points as waypoints
+  // Build a single Google Maps URL
+  const buildSingleGoogleMapsUrl = useCallback((sortedWaypoints: Array<{lat: number, lon: number, distanceFromStart: number}>): string => {
     const baseUrl = 'https://www.google.com/maps/dir/';
-    const origin = `${sortedPoints[0].lat.toFixed(6)},${sortedPoints[0].lon.toFixed(6)}`;
-    const destination = `${sortedPoints[sortedPoints.length - 1].lat.toFixed(6)},${sortedPoints[sortedPoints.length - 1].lon.toFixed(6)}`;
+    const origin = `${sortedWaypoints[0].lat.toFixed(6)},${sortedWaypoints[0].lon.toFixed(6)}`;
+    const destination = `${sortedWaypoints[sortedWaypoints.length - 1].lat.toFixed(6)},${sortedWaypoints[sortedWaypoints.length - 1].lon.toFixed(6)}`;
     
-    // Create waypoints from all major points (excluding origin and destination if they're the same)
+    // Create waypoints from all points (excluding origin and destination)
     let waypoints: string[] = [];
-    if (sortedPoints.length > 1) {
-      // If we have multiple points, use all as waypoints except the first and last
-      if (sortedPoints.length === 2) {
-        // Only two points - no waypoints needed
+    if (sortedWaypoints.length > 1) {
+      if (sortedWaypoints.length === 2) {
         waypoints = [];
       } else {
-        // Use all points except the last as waypoints
-        waypoints = sortedPoints.slice(0, -1).map(point => 
+        waypoints = sortedWaypoints.slice(0, -1).map(point => 
           `${point.lat.toFixed(6)},${point.lon.toFixed(6)}`
         );
       }
@@ -89,18 +77,99 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
     
     let url = `${baseUrl}${origin}`;
     
-    // Add waypoints if we have any
     if (waypoints.length > 0) {
       url += `/${waypoints.join('/')}`;
     }
     
     url += `/${destination}`;
+    url += `/@${sortedWaypoints[0].lat.toFixed(6)},${sortedWaypoints[0].lon.toFixed(6)},13z/data=!3m1!4b1!4m2!4m1!3e0`;
     
-    // Add parameters for driving directions and appropriate zoom
-    url += `/@${sortedPoints[0].lat.toFixed(6)},${sortedPoints[0].lon.toFixed(6)},13z/data=!3m1!4b1!4m2!4m1!3e0`;
+    console.log(`✅ Generated single Google Maps URL with ${waypoints.length} waypoints + origin + destination = ${waypoints.length + 2} total stops`);
     
     return url;
-  };
+  }, []);
+
+  // Generate multiple Google Maps URLs for long routes
+  const generateMultipleGoogleMapsUrls = useCallback((sortedWaypoints: Array<{lat: number, lon: number, distanceFromStart: number}>): string => {
+    const maxWaypointsPerUrl = 20; // Keep under Google's 23 limit
+    const urls: string[] = [];
+    
+    // Split waypoints into chunks
+    for (let i = 0; i < sortedWaypoints.length; i += maxWaypointsPerUrl) {
+      const chunk = sortedWaypoints.slice(i, i + maxWaypointsPerUrl);
+      
+      if (chunk.length >= 2) {
+        const segmentUrl = buildSingleGoogleMapsUrl(chunk);
+        urls.push(segmentUrl);
+      }
+    }
+    
+    // Create a combined message with all URLs
+    const combinedMessage = `🗺️ Route with ${sortedWaypoints.length} waypoints split into ${urls.length} segments:\n\n${urls.map((url, index) => `Segment ${index + 1}: ${url}`).join('\n\n')}`;
+    
+    console.log(combinedMessage);
+    
+    // Return the first segment URL (primary route)
+    // Note: In a real implementation, you might want to store all URLs or create a custom solution
+    return urls[0] || '';
+  }, [buildSingleGoogleMapsUrl]);
+
+  // Generate Google Maps URL from ALL waypoints with smart splitting for long routes
+  const generateGoogleMapsUrlFromAllWaypoints = useCallback((): string => {
+    // Combine all waypoint types - include EVERYTHING
+    const allWaypoints: Array<{lat: number, lon: number, distanceFromStart: number}> = [];
+    
+    // Add identified waypoints (includes all categories: gas_station, restaurant, coffee_shop, unknown)
+    identifiedWaypoints.forEach(wp => {
+      allWaypoints.push({
+        lat: wp.lat,
+        lon: wp.lon,
+        distanceFromStart: wp.distanceFromStart || 0
+      });
+    });
+    
+    // Add navigation waypoints (5-mile intervals)
+    navigationWaypoints.forEach(wp => {
+      allWaypoints.push({
+        lat: wp.lat,
+        lon: wp.lon,
+        distanceFromStart: wp.distanceFromStart || 0
+      });
+    });
+    
+    // Add major points (if not already in identified waypoints)
+    majorPoints.forEach(mp => {
+      const exists = allWaypoints.some(wp => 
+        Math.abs(wp.lat - mp.lat) < 0.0001 && Math.abs(wp.lon - mp.lon) < 0.0001
+      );
+      if (!exists) {
+        allWaypoints.push({
+          lat: mp.lat,
+          lon: mp.lon,
+          distanceFromStart: mp.distanceFromStart || 0
+        });
+      }
+    });
+    
+    if (allWaypoints.length === 0) {
+      return '';
+    }
+
+    // Sort all waypoints by distance from start to ensure correct order
+    const sortedWaypoints = [...allWaypoints].sort((a, b) => a.distanceFromStart - b.distanceFromStart);
+    
+    console.log(`🗺️ Generating Google Maps URL with ${sortedWaypoints.length} waypoints`);
+    
+    // If we have too many waypoints (>20), create multiple URLs
+    if (sortedWaypoints.length > 20) {
+      console.log(`⚠️ Route has ${sortedWaypoints.length} waypoints - creating multiple Google Maps URLs`);
+      return generateMultipleGoogleMapsUrls(sortedWaypoints);
+    }
+    
+    // Build single Google Maps URL for routes with ≤20 waypoints
+    return buildSingleGoogleMapsUrl(sortedWaypoints);
+  }, [identifiedWaypoints, navigationWaypoints, majorPoints, generateMultipleGoogleMapsUrls, buildSingleGoogleMapsUrl]);
+
 
   useEffect(() => {
     if (route) {
@@ -155,14 +224,16 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
           setNavigationWaypoints(convertedNavWaypoints);
           setMajorPoints(convertedMajorPoints);
           
-          // Auto-generate Google Maps URL from major points
-          if (convertedMajorPoints.length > 0) {
-            const generatedUrl = generateGoogleMapsUrlFromMajorPoints(convertedMajorPoints);
-            setFormData(prev => ({
-              ...prev,
-              google_maps_url: generatedUrl
-            }));
-          }
+          // Generate URL after states are updated (use setTimeout to ensure state updates are complete)
+          setTimeout(() => {
+            const generatedUrl = generateGoogleMapsUrlFromAllWaypoints();
+            if (generatedUrl) {
+              setFormData(prev => ({
+                ...prev,
+                google_maps_url: generatedUrl
+              }));
+            }
+          }, 100);
           
           // Show the waypoints section if we have any waypoints
           if (convertedNavWaypoints.length > 0 || convertedMajorPoints.length > 0) {
@@ -176,7 +247,7 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
       
       loadWaypoints();
     }
-  }, [route]);
+  }, [route, fetchRouteWaypoints, generateGoogleMapsUrlFromAllWaypoints]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -224,7 +295,7 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
         if (startPoint) {
           const origin = `${startPoint.lat.toFixed(6)},${startPoint.lon.toFixed(6)}`;
           const destination = `${waypoint.lat.toFixed(6)},${waypoint.lon.toFixed(6)}`;
-          googleMapsWaypointUrl = `https://www.google.com/maps/dir/${origin}/${destination}/@${startPoint.lat.toFixed(6)},${startPoint.lon.toFixed(6)},13z/data=!3m1!4b1!4m2!4m1!3e2`;
+          googleMapsWaypointUrl = `https://www.google.com/maps/dir/${origin}/${destination}/@${startPoint.lat.toFixed(6)},${startPoint.lon.toFixed(6)},13z/data=!3m1!4b1!4m2!4m1!3e0`;
         }
         
         return {
@@ -305,26 +376,16 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
 
     setIdentifiedWaypoints(updatedWaypoints);
 
-    // Save manual correction for future use
-    if (editForm.category !== 'unknown') {
-      await saveManualCorrection(
-        waypoint.lat, 
-        waypoint.lon, 
-        editForm.category === 'gas_station' ? 'Gas Station' : 
-        editForm.category === 'restaurant' ? 'Restaurant' : 
-        editForm.category === 'coffee_shop' ? 'Coffee Shop' : 'Unknown',
-        editForm.name
-      );
-    }
+    // Manual corrections disabled - keeping solution purely API-driven
 
     // Recalculate travel times after editing waypoint
     console.log('🔄 Recalculating travel times after waypoint edit...');
     const waypointsWithUpdatedTimes = await calculateAccurateTravelTimes(updatedWaypoints);
     setIdentifiedWaypoints(waypointsWithUpdatedTimes);
     
-    // Update major points - only include non-unknown waypoints
+    // Update major points - ONLY major waypoints (exclude unknown for UI display)
     const majorWaypoints = waypointsWithUpdatedTimes
-      .filter(w => w.category !== 'unknown')
+      .filter(w => w.category !== 'unknown') // Only show major waypoints in UI
       .map(w => {
         // Normalize category for major points
         let normalizedType: 'gas_station' | 'restaurant' | 'coffee_shop' = 'gas_station';
@@ -345,20 +406,22 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
           baseDrivingTime: w.baseDrivingTime || 0,
           stopDuration: w.category === 'gas_station' ? 10 : 
                        w.category === 'restaurant' ? 60 : 
-                       w.category === 'coffee_shop' ? 15 : 0
+                       w.category === 'coffee_shop' ? 15 : 5
         };
       }) as MajorPoint[];
     
     setMajorPoints(majorWaypoints);
     
-    // Auto-generate Google Maps URL from updated major points
-    if (majorWaypoints.length > 0) {
-      const generatedUrl = generateGoogleMapsUrlFromMajorPoints(majorWaypoints);
-      setFormData(prev => ({
-        ...prev,
-        google_maps_url: generatedUrl
-      }));
-    }
+    // Generate URL after states are updated (use setTimeout to ensure state updates are complete)
+    setTimeout(() => {
+      const generatedUrl = generateGoogleMapsUrlFromAllWaypoints();
+      if (generatedUrl) {
+        setFormData(prev => ({
+          ...prev,
+          google_maps_url: generatedUrl
+        }));
+      }
+    }, 100);
     
     setEditingWaypoint(null);
   };
@@ -520,9 +583,9 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
       setIdentifiedWaypoints(waypointsWithAccurateTimes);
       setShowIdentifiedWaypoints(gpxData.waypoints.length > 0);
       
-      // Update major points with non-unknown waypoints
+      // Update major points with ONLY major waypoints (exclude unknown for UI display)
       const initialMajorPoints = waypointsWithAccurateTimes
-        .filter(w => w.category !== 'unknown')
+        .filter(w => w.category !== 'unknown') // Only show major waypoints in UI
         .map(w => {
           // Normalize category for major points
           let normalizedType: 'gas_station' | 'restaurant' | 'coffee_shop' = 'gas_station';
@@ -543,23 +606,25 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
             baseDrivingTime: w.baseDrivingTime || 0,
             stopDuration: w.category === 'gas_station' ? 10 : 
                          w.category === 'restaurant' ? 60 : 
-                         w.category === 'coffee_shop' ? 15 : 0
+                         w.category === 'coffee_shop' ? 15 : 5
           };
         }) as MajorPoint[];
       
       setMajorPoints(initialMajorPoints);
       
-      // Auto-generate Google Maps URL from initial major points
-      if (initialMajorPoints.length > 0) {
-        const generatedUrl = generateGoogleMapsUrlFromMajorPoints(initialMajorPoints);
-        setFormData(prev => ({
-          ...prev,
-          google_maps_url: generatedUrl
-        }));
-      }
+      // Generate URL after states are updated (use setTimeout to ensure state updates are complete)
+      setTimeout(() => {
+        const generatedUrl = generateGoogleMapsUrlFromAllWaypoints();
+        if (generatedUrl) {
+          setFormData(prev => ({
+            ...prev,
+            google_maps_url: generatedUrl
+          }));
+        }
+      }, 100);
       
-      // Clear previous navigation waypoints (will be generated on demand)
-      setNavigationWaypoints([]);
+      // Keep existing navigation waypoints and POIs
+      // setNavigationWaypoints([]); // Don't clear - keep existing navigation waypoints
       setDetectedPOIs([]);
       setFallbackPOIs([]);
       
@@ -600,6 +665,17 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
       
       setNavigationWaypoints(navWaypoints);
       console.log(`Generated ${navWaypoints.length} navigation waypoints every 5 miles`);
+      
+      // Generate URL after navigation waypoints are added
+      setTimeout(() => {
+        const generatedUrl = generateGoogleMapsUrlFromAllWaypoints();
+        if (generatedUrl) {
+          setFormData(prev => ({
+            ...prev,
+            google_maps_url: generatedUrl
+          }));
+        }
+      }, 100);
       
     } catch (err) {
       console.error('Error generating navigation waypoints:', err);
@@ -1292,7 +1368,7 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
                     )}
                   </div>
                   <p className="text-xs text-gray-500 mt-1">
-                    Automatically generated from major waypoints in your route
+                    Automatically generated from all waypoints in your route. For routes with many waypoints, the link may show the first segment only - check console for complete route segments.
                   </p>
                 </div>
               </div>
