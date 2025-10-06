@@ -53,6 +53,8 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
   const [editingWaypoint, setEditingWaypoint] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ category: '', name: '' });
   const [error, setError] = useState('');
+  const [selectedWaypoints, setSelectedWaypoints] = useState<Set<string>>(new Set());
+  const [showWaypointSelection, setShowWaypointSelection] = useState(false);
   
   const { updateRoute, uploadRouteImage, uploadGpxFile, createRouteWithWaypoints, fetchRouteWaypoints } = useRoutes();
   const { categories } = useCategories();
@@ -65,14 +67,11 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
     
     // Create waypoints from all points (excluding origin and destination)
     let waypoints: string[] = [];
-    if (sortedWaypoints.length > 1) {
-      if (sortedWaypoints.length === 2) {
-        waypoints = [];
-      } else {
-        waypoints = sortedWaypoints.slice(0, -1).map(point => 
-          `${point.lat.toFixed(6)},${point.lon.toFixed(6)}`
-        );
-      }
+    if (sortedWaypoints.length > 2) {
+      // Only include middle waypoints, excluding first (origin) and last (destination)
+      waypoints = sortedWaypoints.slice(1, -1).map(point => 
+        `${point.lat.toFixed(6)},${point.lon.toFixed(6)}`
+      );
     }
     
     let url = `${baseUrl}${origin}`;
@@ -89,86 +88,83 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
     return url;
   }, []);
 
-  // Generate multiple Google Maps URLs for long routes
-  const generateMultipleGoogleMapsUrls = useCallback((sortedWaypoints: Array<{lat: number, lon: number, distanceFromStart: number}>): string => {
-    const maxWaypointsPerUrl = 20; // Keep under Google's 23 limit
-    const urls: string[] = [];
-    
-    // Split waypoints into chunks
-    for (let i = 0; i < sortedWaypoints.length; i += maxWaypointsPerUrl) {
-      const chunk = sortedWaypoints.slice(i, i + maxWaypointsPerUrl);
-      
-      if (chunk.length >= 2) {
-        const segmentUrl = buildSingleGoogleMapsUrl(chunk);
-        urls.push(segmentUrl);
-      }
-    }
-    
-    // Create a combined message with all URLs
-    const combinedMessage = `🗺️ Route with ${sortedWaypoints.length} waypoints split into ${urls.length} segments:\n\n${urls.map((url, index) => `Segment ${index + 1}: ${url}`).join('\n\n')}`;
-    
-    console.log(combinedMessage);
-    
-    // Return the first segment URL (primary route)
-    // Note: In a real implementation, you might want to store all URLs or create a custom solution
-    return urls[0] || '';
-  }, [buildSingleGoogleMapsUrl]);
 
-  // Generate Google Maps URL from ALL waypoints with smart splitting for long routes
+  // Generate Google Maps URL based on waypoint count logic
   const generateGoogleMapsUrlFromAllWaypoints = useCallback((): string => {
-    // Combine all waypoint types - include EVERYTHING
-    const allWaypoints: Array<{lat: number, lon: number, distanceFromStart: number}> = [];
+    // Count total parsed waypoints (GPX + Navigation)
+    const gpxWaypoints = identifiedWaypoints.filter(wp => wp.category === 'gas_station' || wp.category === 'restaurant' || wp.category === 'coffee_shop' || wp.category === 'unknown');
+    const totalParsedWaypoints = gpxWaypoints.length + navigationWaypoints.length;
     
-    // Add identified waypoints (includes all categories: gas_station, restaurant, coffee_shop, unknown)
-    identifiedWaypoints.forEach(wp => {
-      allWaypoints.push({
-        lat: wp.lat,
-        lon: wp.lon,
-        distanceFromStart: wp.distanceFromStart || 0
-      });
-    });
+    console.log(`🗺️ Total parsed waypoints (GPX + Navigation): ${totalParsedWaypoints} (${gpxWaypoints.length} GPX + ${navigationWaypoints.length} Navigation)`);
     
-    // Add navigation waypoints (5-mile intervals)
-    navigationWaypoints.forEach(wp => {
-      allWaypoints.push({
-        lat: wp.lat,
-        lon: wp.lon,
-        distanceFromStart: wp.distanceFromStart || 0
-      });
-    });
-    
-    // Add major points (if not already in identified waypoints)
-    majorPoints.forEach(mp => {
-      const exists = allWaypoints.some(wp => 
-        Math.abs(wp.lat - mp.lat) < 0.0001 && Math.abs(wp.lon - mp.lon) < 0.0001
-      );
-      if (!exists) {
+    // If total parsed waypoints ≤ 10: Generate Google Maps link with all waypoints
+    if (totalParsedWaypoints <= 10) {
+      const allWaypoints: Array<{lat: number, lon: number, distanceFromStart: number, id: string, type: string}> = [];
+      
+      // Add all GPX waypoints (Major + Unknown)
+      gpxWaypoints.forEach(wp => {
         allWaypoints.push({
-          lat: mp.lat,
-          lon: mp.lon,
-          distanceFromStart: mp.distanceFromStart || 0
+          lat: wp.lat,
+          lon: wp.lon,
+          distanceFromStart: wp.distanceFromStart || 0,
+          id: wp.id,
+          type: 'gpx'
         });
+      });
+      
+      // Add all navigation waypoints (since total is ≤ 10)
+      navigationWaypoints.forEach(wp => {
+        allWaypoints.push({
+          lat: wp.lat,
+          lon: wp.lon,
+          distanceFromStart: wp.distanceFromStart || 0,
+          id: `nav_${wp.sequenceNumber}`,
+          type: 'navigation'
+        });
+      });
+      
+      if (allWaypoints.length === 0) {
+        return '';
       }
-    });
-    
-    if (allWaypoints.length === 0) {
-      return '';
-    }
 
-    // Sort all waypoints by distance from start to ensure correct order
-    const sortedWaypoints = [...allWaypoints].sort((a, b) => a.distanceFromStart - b.distanceFromStart);
-    
-    console.log(`🗺️ Generating Google Maps URL with ${sortedWaypoints.length} waypoints`);
-    
-    // If we have too many waypoints (>20), create multiple URLs
-    if (sortedWaypoints.length > 20) {
-      console.log(`⚠️ Route has ${sortedWaypoints.length} waypoints - creating multiple Google Maps URLs`);
-      return generateMultipleGoogleMapsUrls(sortedWaypoints);
+      // Sort all waypoints by distance from start to ensure correct order
+      const sortedWaypoints = [...allWaypoints].sort((a, b) => a.distanceFromStart - b.distanceFromStart);
+      
+      console.log(`✅ Generating Google Maps URL with ${sortedWaypoints.length} waypoints (≤10 total)`);
+      return buildSingleGoogleMapsUrl(sortedWaypoints);
     }
     
-    // Build single Google Maps URL for routes with ≤20 waypoints
-    return buildSingleGoogleMapsUrl(sortedWaypoints);
-  }, [identifiedWaypoints, navigationWaypoints, majorPoints, generateMultipleGoogleMapsUrls, buildSingleGoogleMapsUrl]);
+    // If total parsed waypoints > 10: Show waypoint selection UI
+    console.log(`⚠️ Route has ${totalParsedWaypoints} parsed waypoints - waypoint selection required`);
+    setShowWaypointSelection(true);
+    
+    // Return empty string - user needs to select waypoints
+    return '';
+  }, [identifiedWaypoints, navigationWaypoints, buildSingleGoogleMapsUrl]);
+
+  // Auto-open waypoint selection when total parsed waypoints > 10
+  useEffect(() => {
+    const gpxWaypoints = identifiedWaypoints.filter(wp => wp.category === 'gas_station' || wp.category === 'restaurant' || wp.category === 'coffee_shop' || wp.category === 'unknown');
+    const totalParsedWaypoints = gpxWaypoints.length + navigationWaypoints.length;
+    
+    if (totalParsedWaypoints > 10 && !showWaypointSelection) {
+      console.log(`🔄 Auto-opening waypoint selection: ${totalParsedWaypoints} parsed waypoints > 10`);
+      setShowWaypointSelection(true);
+    }
+  }, [identifiedWaypoints, navigationWaypoints, showWaypointSelection]);
+
+  // Handle waypoint selection
+  const handleWaypointSelection = (waypointId: string) => {
+    const newSelection = new Set(selectedWaypoints);
+    if (newSelection.has(waypointId)) {
+      newSelection.delete(waypointId);
+    } else {
+      if (newSelection.size < 10) {
+        newSelection.add(waypointId);
+      }
+    }
+    setSelectedWaypoints(newSelection);
+  };
 
 
   useEffect(() => {
@@ -224,16 +220,6 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
           setNavigationWaypoints(convertedNavWaypoints);
           setMajorPoints(convertedMajorPoints);
           
-          // Generate URL after states are updated (use setTimeout to ensure state updates are complete)
-          setTimeout(() => {
-            const generatedUrl = generateGoogleMapsUrlFromAllWaypoints();
-            if (generatedUrl) {
-              setFormData(prev => ({
-                ...prev,
-                google_maps_url: generatedUrl
-              }));
-            }
-          }, 100);
           
           // Show the waypoints section if we have any waypoints
           if (convertedNavWaypoints.length > 0 || convertedMajorPoints.length > 0) {
@@ -412,16 +398,6 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
     
     setMajorPoints(majorWaypoints);
     
-    // Generate URL after states are updated (use setTimeout to ensure state updates are complete)
-    setTimeout(() => {
-      const generatedUrl = generateGoogleMapsUrlFromAllWaypoints();
-      if (generatedUrl) {
-        setFormData(prev => ({
-          ...prev,
-          google_maps_url: generatedUrl
-        }));
-      }
-    }, 100);
     
     setEditingWaypoint(null);
   };
@@ -560,8 +536,6 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
         };
       });
       
-      // Generate Google Maps URL from track points if available
-      const legacyGpxStats = await GPXParser.parseGPXFromUrl(gpxUrl);
       
       // Only update empty fields to avoid overwriting user input
       setFormData(prev => ({
@@ -572,7 +546,7 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
         elevation_gain: prev.elevation_gain || gpxData.elevationGain.toString(),
         start_point_name: prev.start_point_name || (gpxData.waypoints[0]?.name || 'Start'),
         end_point_name: prev.end_point_name || (gpxData.waypoints[gpxData.waypoints.length - 1]?.name || 'End'),
-        google_maps_url: prev.google_maps_url || legacyGpxStats.googleMapsUrl, // Add Google Maps URL from legacy parser
+        google_maps_url: prev.google_maps_url, // Keep existing URL, don't auto-generate
       }));
       
       // Calculate accurate travel times using Mapbox Matrix API
@@ -612,16 +586,6 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
       
       setMajorPoints(initialMajorPoints);
       
-      // Generate URL after states are updated (use setTimeout to ensure state updates are complete)
-      setTimeout(() => {
-        const generatedUrl = generateGoogleMapsUrlFromAllWaypoints();
-        if (generatedUrl) {
-          setFormData(prev => ({
-            ...prev,
-            google_maps_url: generatedUrl
-          }));
-        }
-      }, 100);
       
       // Keep existing navigation waypoints and POIs
       // setNavigationWaypoints([]); // Don't clear - keep existing navigation waypoints
@@ -666,16 +630,6 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
       setNavigationWaypoints(navWaypoints);
       console.log(`Generated ${navWaypoints.length} navigation waypoints every 5 miles`);
       
-      // Generate URL after navigation waypoints are added
-      setTimeout(() => {
-        const generatedUrl = generateGoogleMapsUrlFromAllWaypoints();
-        if (generatedUrl) {
-          setFormData(prev => ({
-            ...prev,
-            google_maps_url: generatedUrl
-          }));
-        }
-      }, 100);
       
     } catch (err) {
       console.error('Error generating navigation waypoints:', err);
@@ -701,7 +655,7 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
         max_elevation: gpxStats.maxElevation.toString(),
         start_point_name: gpxStats.startPointName || '',
         end_point_name: gpxStats.endPointName || '',
-        google_maps_url: gpxStats.googleMapsUrl,
+        google_maps_url: prev.google_maps_url, // Keep existing URL, don't auto-generate
       }));
       
       setElevationProfile(gpxStats.points);
@@ -1171,6 +1125,7 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
               </div>
             )}
 
+
             {/* Interactive Map Preview */}
             {(navigationWaypoints.length > 0 || detectedPOIs.length > 0 || fallbackPOIs.length > 0 || identifiedWaypoints.length > 0 || elevationProfile.length > 0) && (
               <div className="mt-6">
@@ -1342,33 +1297,232 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
                   </div>
                 </div>
 
+                {/* Waypoint Selection Modal for routes with >10 waypoints */}
+                {showWaypointSelection && (
+                  <div className="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
+                    <div className="flex items-center justify-between mb-4">
+                      <h4 className="text-lg font-medium text-blue-900">
+                        🗺️ Select Waypoints for Google Maps Link
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => setShowWaypointSelection(false)}
+                        className="text-blue-600 hover:text-blue-800"
+                        title="Close waypoint selection"
+                      >
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
+                    
+                    <div className="text-sm text-blue-700 mb-4">
+                      Your route has more than 10 parsed waypoints (GPX + Navigation). Please select up to 10 waypoints to generate a Google Maps link.
+                      Selected: {selectedWaypoints.size}/10
+                    </div>
+
+                    <div className="space-y-4 max-h-96 overflow-y-auto">
+                      {/* GPX Waypoints Section */}
+                      {identifiedWaypoints.length > 0 && (
+                        <div>
+                          <h5 className="font-medium text-blue-900 mb-2">GPX Waypoints</h5>
+                          <div className="space-y-2">
+                            {identifiedWaypoints.map((waypoint) => {
+                              const categoryIcons = {
+                                gas_station: '⛽',
+                                restaurant: '🍽️',
+                                coffee_shop: '☕',
+                                unknown: '📍'
+                              };
+                              
+                              const categoryColors = {
+                                gas_station: 'text-red-600 bg-red-50',
+                                restaurant: 'text-orange-600 bg-orange-50',
+                                coffee_shop: 'text-yellow-600 bg-yellow-50',
+                                unknown: 'text-gray-600 bg-gray-50'
+                              };
+                              
+                              const currentCategory = waypoint.category || 'unknown';
+                              const isSelected = selectedWaypoints.has(waypoint.id);
+                              const canSelect = selectedWaypoints.size < 10 || isSelected;
+                              
+                              return (
+                                <div 
+                                  key={waypoint.id} 
+                                  className={`flex items-center justify-between p-3 bg-white rounded border cursor-pointer transition-colors ${
+                                    isSelected ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-gray-300'
+                                  } ${!canSelect ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                  onClick={() => canSelect && handleWaypointSelection(waypoint.id)}
+                                >
+                                  <div className="flex items-center gap-3">
+                                    <input
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      onChange={() => canSelect && handleWaypointSelection(waypoint.id)}
+                                      disabled={!canSelect}
+                                      className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                                    />
+                                    <span className={`px-2 py-1 rounded text-sm font-medium ${categoryColors[currentCategory as keyof typeof categoryColors]}`}>
+                                      {categoryIcons[currentCategory as keyof typeof categoryIcons]} {currentCategory.replace('_', ' ').toUpperCase()}
+                                    </span>
+                                    <div>
+                                      <div className="font-medium text-gray-900">
+                                        {waypoint.identifiedName || waypoint.name || `Waypoint ${waypoint.sequenceNumber}`}
+                                      </div>
+                                      {waypoint.identifiedAddress && (
+                                        <div className="text-sm text-gray-600">{waypoint.identifiedAddress}</div>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="text-right text-sm text-gray-500">
+                                    <div>{waypoint.distanceFromStart.toFixed(1)} km</div>
+                                    <div>{Math.round(waypoint.baseDrivingTime)} min</div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Navigation Waypoints Section */}
+                      {navigationWaypoints.length > 0 && (
+                        <div>
+                          <h5 className="font-medium text-blue-900 mb-2">Navigation Waypoints (5-mile intervals)</h5>
+                          <div className="space-y-2">
+                            {navigationWaypoints.map((waypoint) => {
+                              const waypointId = `nav_${waypoint.sequenceNumber}`;
+                              const isSelected = selectedWaypoints.has(waypointId);
+                              const canSelect = selectedWaypoints.size < 10 || isSelected;
+                              
+                              return (
+                                <div 
+                                  key={waypointId} 
+                                  className={`flex items-center justify-between p-3 bg-white rounded border cursor-pointer transition-colors ${
+                                    isSelected ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-gray-300'
+                                  } ${!canSelect ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                  onClick={() => canSelect && handleWaypointSelection(waypointId)}
+                                >
+                                  <div className="flex items-center gap-3">
+                                    <input
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      onChange={() => canSelect && handleWaypointSelection(waypointId)}
+                                      disabled={!canSelect}
+                                      className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                                    />
+                                    <span className="px-2 py-1 rounded text-sm font-medium text-blue-600 bg-blue-50">
+                                      🧭 NAVIGATION
+                                    </span>
+                                    <div>
+                                      <div className="font-medium text-gray-900">
+                                        Navigation Point {waypoint.sequenceNumber}
+                                      </div>
+                                      <div className="text-sm text-gray-600">
+                                        {waypoint.distanceFromStart.toFixed(1)} km from start
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="text-right text-sm text-gray-500">
+                                    <div>{waypoint.distanceFromStart.toFixed(1)} km</div>
+                                    <div>{Math.round(waypoint.baseDrivingTime)} min</div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex justify-end gap-3 mt-4 pt-4 border-t border-blue-200">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allWaypoints: Array<{lat: number, lon: number, distanceFromStart: number}> = [];
+                          
+                          // Add selected GPX waypoints
+                          identifiedWaypoints.forEach(wp => {
+                            if (selectedWaypoints.has(wp.id)) {
+                              allWaypoints.push({
+                                lat: wp.lat,
+                                lon: wp.lon,
+                                distanceFromStart: wp.distanceFromStart || 0
+                              });
+                            }
+                          });
+                          
+                          // Add selected navigation waypoints
+                          navigationWaypoints.forEach(wp => {
+                            if (selectedWaypoints.has(`nav_${wp.sequenceNumber}`)) {
+                              allWaypoints.push({
+                                lat: wp.lat,
+                                lon: wp.lon,
+                                distanceFromStart: wp.distanceFromStart || 0
+                              });
+                            }
+                          });
+                          
+                          if (allWaypoints.length > 0) {
+                            // Sort all waypoints by distance from start to ensure correct order
+                            const sortedWaypoints = [...allWaypoints].sort((a, b) => a.distanceFromStart - b.distanceFromStart);
+                            const url = buildSingleGoogleMapsUrl(sortedWaypoints);
+                            
+                            if (url) {
+                              setFormData(prev => ({
+                                ...prev,
+                                google_maps_url: url
+                              }));
+                              // Keep selection open so user can modify waypoints if needed
+                            }
+                          }
+                        }}
+                        disabled={selectedWaypoints.size === 0}
+                        className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        Generate Google Maps Link ({selectedWaypoints.size} selected)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <label htmlFor="google_maps_url" className="block text-sm font-medium text-gray-700 mb-2">
                     Google Maps Link
                   </label>
-                  <div className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50">
-                    {formData.google_maps_url ? (
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-gray-700 truncate mr-2">
-                          {formData.google_maps_url}
+                  <div className="space-y-3">
+                    <div className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50">
+                      {formData.google_maps_url ? (
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm text-gray-700 truncate mr-2">
+                            {formData.google_maps_url}
+                          </span>
+                          <a
+                            href={formData.google_maps_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-blue-600 hover:text-blue-800 flex items-center"
+                          >
+                            <ExternalLink className="w-4 h-4" />
+                          </a>
+                        </div>
+                      ) : (
+                        <span className="text-sm text-gray-500">
+                          No Google Maps link generated yet
                         </span>
-                        <a
-                          href={formData.google_maps_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-blue-600 hover:text-blue-800 flex items-center"
-                        >
-                          <ExternalLink className="w-4 h-4" />
-                        </a>
-                      </div>
-                    ) : (
-                      <span className="text-sm text-gray-500">
-                        Google Maps link will be generated automatically from waypoints
-                      </span>
-                    )}
+                      )}
+                    </div>
+                    
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowWaypointSelection(true);
+                      }}
+                      className="w-full bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors"
+                    >
+                      Select Waypoints & Generate Google Maps Link
+                    </button>
                   </div>
                   <p className="text-xs text-gray-500 mt-1">
-                    Automatically generated from all waypoints in your route. For routes with many waypoints, the link may show the first segment only - check console for complete route segments.
+                    Opens waypoint selection to choose up to 10 waypoints from all parsed waypoints (GPX + Navigation) for the Google Maps link.
                   </p>
                 </div>
               </div>

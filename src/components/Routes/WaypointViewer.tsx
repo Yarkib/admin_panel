@@ -13,8 +13,6 @@ export const WaypointViewer: React.FC<WaypointViewerProps> = ({
   majorPoints,
   gpxPoints = []
 }) => {
-  const [comprehensiveGoogleMapsUrl, setComprehensiveGoogleMapsUrl] = useState('');
-  const [isGenerating, setIsGenerating] = useState(false);
 
   const formatTime = (minutes: number): string => {
     const hours = Math.floor(minutes / 60);
@@ -22,64 +20,7 @@ export const WaypointViewer: React.FC<WaypointViewerProps> = ({
     return `${hours}h ${mins}m`;
   };
 
-  // Function to generate the comprehensive Google Maps URL from major points only
-  const generateComprehensiveUrl = () => {
-    if (majorPoints.length > 0) {
-      setIsGenerating(true);
-      try {
-        const url = generateGoogleMapsUrlFromMajorPoints(majorPoints);
-        setComprehensiveGoogleMapsUrl(url);
-      } catch (error) {
-        console.error('Error generating Google Maps URL:', error);
-      } finally {
-        setIsGenerating(false);
-      }
-    }
-  };
 
-  // Generate Google Maps URL directly from major points coordinates
-  const generateGoogleMapsUrlFromMajorPoints = (points: MajorPoint[]): string => {
-    if (points.length === 0) {
-      return '';
-    }
-
-    // Sort major points by distance from start to ensure correct order
-    const sortedPoints = [...points].sort((a, b) => a.distanceFromStart - b.distanceFromStart);
-    
-    // Build Google Maps URL with all major points as waypoints
-    const baseUrl = 'https://www.google.com/maps/dir/';
-    const origin = `${sortedPoints[0].lat.toFixed(6)},${sortedPoints[0].lon.toFixed(6)}`;
-    const destination = `${sortedPoints[sortedPoints.length - 1].lat.toFixed(6)},${sortedPoints[sortedPoints.length - 1].lon.toFixed(6)}`;
-    
-    // Create waypoints from all major points (excluding origin and destination if they're the same)
-    let waypoints: string[] = [];
-    if (sortedPoints.length > 1) {
-      // If we have multiple points, use all as waypoints except the first and last
-      if (sortedPoints.length === 2) {
-        // Only two points - no waypoints needed
-        waypoints = [];
-      } else {
-        // Use all points except the last as waypoints
-        waypoints = sortedPoints.slice(0, -1).map(point => 
-          `${point.lat.toFixed(6)},${point.lon.toFixed(6)}`
-        );
-      }
-    }
-    
-    let url = `${baseUrl}${origin}`;
-    
-    // Add waypoints if we have any
-    if (waypoints.length > 0) {
-      url += `/${waypoints.join('/')}`;
-    }
-    
-    url += `/${destination}`;
-    
-    // Add parameters for driving directions and appropriate zoom
-    url += `/@${sortedPoints[0].lat.toFixed(6)},${sortedPoints[0].lon.toFixed(6)},13z/data=!3m1!4b1!4m2!4m1!3e0`;
-    
-    return url;
-  };
 
   if (navigationWaypoints.length === 0 && majorPoints.length === 0) {
     return null;
@@ -187,41 +128,6 @@ export const WaypointViewer: React.FC<WaypointViewerProps> = ({
         </div>
       )}
 
-      {/* Generate Link Section */}
-      {majorPoints.length > 0 && (
-        <div className="mt-4 p-3 bg-gray-50 rounded-lg border border-gray-200">
-          <div className="flex items-center justify-between">
-            <div className="text-sm text-gray-700">
-              <strong>Generate Route Link:</strong> Create a Google Maps link with all major points as stops
-            </div>
-            <button
-              onClick={generateComprehensiveUrl}
-              disabled={isGenerating}
-              className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
-            >
-              {isGenerating ? 'Generating...' : 'Generate Link'}
-            </button>
-          </div>
-          
-          {/* Comprehensive Google Maps Link */}
-          {comprehensiveGoogleMapsUrl && (
-            <div className="mt-2 pt-2 border-t border-gray-300">
-              <a 
-                href={comprehensiveGoogleMapsUrl} 
-                target="_blank" 
-                rel="noopener noreferrer"
-                className="text-sm text-blue-600 hover:text-blue-800 flex items-center"
-              >
-                <ExternalLink className="w-4 h-4 mr-1" />
-                View Complete Route with All Stops on Google Maps
-              </a>
-              <p className="text-xs text-gray-500 mt-1">
-                This link includes {majorPoints.length} major points as stops along the route
-              </p>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Summary */}
       <div className="mt-4 p-3 bg-gray-50 rounded-lg border border-gray-200">
