@@ -70,8 +70,8 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
     if (sortedWaypoints.length > 2) {
       // Only include middle waypoints, excluding first (origin) and last (destination)
       waypoints = sortedWaypoints.slice(1, -1).map(point => 
-        `${point.lat.toFixed(6)},${point.lon.toFixed(6)}`
-      );
+          `${point.lat.toFixed(6)},${point.lon.toFixed(6)}`
+        );
     }
     
     let url = `${baseUrl}${origin}`;
@@ -103,33 +103,33 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
       
       // Add all GPX waypoints (Major + Unknown)
       gpxWaypoints.forEach(wp => {
-        allWaypoints.push({
-          lat: wp.lat,
-          lon: wp.lon,
+      allWaypoints.push({
+        lat: wp.lat,
+        lon: wp.lon,
           distanceFromStart: wp.distanceFromStart || 0,
           id: wp.id,
           type: 'gpx'
-        });
       });
-      
+    });
+    
       // Add all navigation waypoints (since total is ≤ 10)
-      navigationWaypoints.forEach(wp => {
-        allWaypoints.push({
-          lat: wp.lat,
-          lon: wp.lon,
+    navigationWaypoints.forEach(wp => {
+      allWaypoints.push({
+        lat: wp.lat,
+        lon: wp.lon,
           distanceFromStart: wp.distanceFromStart || 0,
           id: `nav_${wp.sequenceNumber}`,
           type: 'navigation'
-        });
       });
-      
-      if (allWaypoints.length === 0) {
-        return '';
-      }
+    });
+    
+    if (allWaypoints.length === 0) {
+      return '';
+    }
 
-      // Sort all waypoints by distance from start to ensure correct order
-      const sortedWaypoints = [...allWaypoints].sort((a, b) => a.distanceFromStart - b.distanceFromStart);
-      
+    // Sort all waypoints by distance from start to ensure correct order
+    const sortedWaypoints = [...allWaypoints].sort((a, b) => a.distanceFromStart - b.distanceFromStart);
+    
       console.log(`✅ Generating Google Maps URL with ${sortedWaypoints.length} waypoints (≤10 total)`);
       return buildSingleGoogleMapsUrl(sortedWaypoints);
     }
@@ -506,6 +506,10 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
       
       console.log('✅ Enhanced GPX processing complete:', gpxData);
       
+      // Parse GPX for elevation profile using legacy parser
+      const legacyGpxStats = await GPXParser.parseGPXFromUrl(gpxUrl);
+      setElevationProfile(legacyGpxStats.points);
+      
       // Convert to legacy format for backward compatibility
       const legacyWaypoints: GPXWaypoint[] = gpxData.waypoints.map((wp, index) => {
         // Normalize category to match our expected format
@@ -540,12 +544,12 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
       // Only update empty fields to avoid overwriting user input
       setFormData(prev => ({
         ...prev,
-        distance: prev.distance || (gpxData.distance / 1000).toFixed(1),
-        // For now, estimate duration based on distance (will be improved with actual driving times)
-        duration: prev.duration || Math.round((gpxData.distance / 1000) / 50 * 60).toString(),
-        elevation_gain: prev.elevation_gain || gpxData.elevationGain.toString(),
-        start_point_name: prev.start_point_name || (gpxData.waypoints[0]?.name || 'Start'),
-        end_point_name: prev.end_point_name || (gpxData.waypoints[gpxData.waypoints.length - 1]?.name || 'End'),
+        distance: prev.distance || legacyGpxStats.totalDistance.toString(),
+        duration: prev.duration || legacyGpxStats.duration.toString(),
+        elevation_gain: prev.elevation_gain || legacyGpxStats.elevationGain.toString(),
+        max_elevation: prev.max_elevation || legacyGpxStats.maxElevation.toString(),
+        start_point_name: prev.start_point_name || legacyGpxStats.startPointName || (gpxData.waypoints[0]?.name || 'Start'),
+        end_point_name: prev.end_point_name || legacyGpxStats.endPointName || (gpxData.waypoints[gpxData.waypoints.length - 1]?.name || 'End'),
         google_maps_url: prev.google_maps_url, // Keep existing URL, don't auto-generate
       }));
       
@@ -1489,26 +1493,26 @@ export const RouteModal: React.FC<RouteModalProps> = ({ route, onClose }) => {
                     Google Maps Link
                   </label>
                   <div className="space-y-3">
-                    <div className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50">
-                      {formData.google_maps_url ? (
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm text-gray-700 truncate mr-2">
-                            {formData.google_maps_url}
-                          </span>
-                          <a
-                            href={formData.google_maps_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-blue-600 hover:text-blue-800 flex items-center"
-                          >
-                            <ExternalLink className="w-4 h-4" />
-                          </a>
-                        </div>
-                      ) : (
-                        <span className="text-sm text-gray-500">
-                          No Google Maps link generated yet
+                  <div className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-gray-50">
+                    {formData.google_maps_url ? (
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm text-gray-700 truncate mr-2">
+                          {formData.google_maps_url}
                         </span>
-                      )}
+                        <a
+                          href={formData.google_maps_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-600 hover:text-blue-800 flex items-center"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
+                      </div>
+                    ) : (
+                      <span className="text-sm text-gray-500">
+                          No Google Maps link generated yet
+                      </span>
+                    )}
                     </div>
                     
                     <button

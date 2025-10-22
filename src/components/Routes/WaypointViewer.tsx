@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NavigationWaypoint, MajorPoint, GPXParser, GPXPoint } from '../../utils/gpxParser';
-import { Clock, Navigation, ExternalLink, Circle, Square } from 'lucide-react';
+import { Clock, Navigation, Circle, Square } from 'lucide-react';
 
 interface WaypointViewerProps {
   navigationWaypoints: NavigationWaypoint[];
@@ -55,17 +55,6 @@ export const WaypointViewer: React.FC<WaypointViewerProps> = ({
                     <Clock className="w-3 h-3 mr-1" />
                     {formatTime(waypoint.baseDrivingTime)}
                   </div>
-                  {waypoint.googleMapsWaypointUrl && (
-                    <a 
-                      href={waypoint.googleMapsWaypointUrl} 
-                      target="_blank" 
-                      rel="noopener noreferrer"
-                      className="text-xs text-blue-600 hover:text-blue-800 flex items-center mt-1"
-                    >
-                      <ExternalLink className="w-3 h-3 mr-1" />
-                      Google Maps
-                    </a>
-                  )}
                 </div>
               </div>
             ))}
@@ -109,17 +98,6 @@ export const WaypointViewer: React.FC<WaypointViewerProps> = ({
                     <div className="text-xs text-green-600 font-medium">
                       Stop: {point.stopDuration} min
                     </div>
-                  )}
-                  {point.type !== 'custom' && (
-                    <a 
-                      href={`https://www.google.com/maps/search/${point.type.replace('_', '+')}+near+${point.lat},${point.lon}`} 
-                      target="_blank" 
-                      rel="noopener noreferrer"
-                      className="text-xs text-blue-600 hover:text-blue-800 flex items-center mt-1"
-                    >
-                      <ExternalLink className="w-3 h-3 mr-1" />
-                      Google Maps
-                    </a>
                   )}
                 </div>
               </div>
